@@ -73,7 +73,7 @@ public class AdminOverviewParityTests
     public async Task Settings_are_stored_as_the_same_json()
     {
         var owner = await AdminParity.TokenForRoleAsync("owner");
-        const string body = """{"parity_made_text":"Drenas ë <b>","parity_made_number":12.50,"parity_made_object":{"open":true,"days":[1, 2]},"parity_made_null":null}""";
+        const string body = """{"parity_made_text":"Drenas ë <b>","parity_made_number":12.50,"parity_made_tiny":1e-6,"parity_made_huge":1E20,"parity_made_exp":1.25e-7,"parity_made_object":{"open":true,"days":[1, 2]},"parity_made_null":null}""";
         try
         {
             var express = await SaveSettingsAsync(ParityEnvironment.ExpressUrl!, body, owner);

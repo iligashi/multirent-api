@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -84,9 +83,8 @@ public static class SettingsRequest
                 writer.WriteEndArray();
                 break;
             case JsonValueKind.Number:
-                // JavaScript numbers are doubles; "R" is the shortest text that reads back the same.
-                var number = value.GetDouble();
-                writer.WriteRawValue(number == 0 ? "0" : number.ToString("R", CultureInfo.InvariantCulture));
+                // JavaScript numbers are doubles, written as JSON.stringify writes them.
+                writer.WriteRawValue(JsNumber.Format(value.GetDouble()));
                 break;
             default:
                 value.WriteTo(writer);

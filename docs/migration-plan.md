@@ -143,3 +143,4 @@ sends 18, so restart Express before running it twice in a row.
 | Order of customers who signed up in the same second, messages sent in the same second, revenue categories and top cars with the same revenue, and the dashboard's status groups | Left to MySQL | Broken by id (category, status) | Stable lists |
 | `/admin/customers` `page`/`limit` | `Number()`, unbounded; a non-number makes the query fail | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
 | `GET /admin/dashboard` and `GET /admin/revenue` | Six and three queries | One round trip each (`QueryMultiple`) | Fewer round trips; same figures |
+| Text over 65,535 bytes for a `TEXT` column (notes, descriptions, templates, the contact message), e.g. multibyte text under 65,535 characters | MySQL rejects it (500) | 400; `TEXT` fields are measured in UTF-8 bytes (`BodyReader.TextColumnBytes`) | The column holds bytes, not characters |

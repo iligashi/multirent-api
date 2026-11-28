@@ -33,9 +33,22 @@ public class ContactAndSettingsRequestTests
     }
 
     [Fact]
+    public void A_contact_message_is_measured_in_bytes_like_its_text_column()
+    {
+        var fits = ContactRequest.Read(Parse($$"""{"name":"A","email":"a@example.test","message":"{{new string('a', 65_535)}}"}"""));
+        Assert.Empty(fits.Issues);
+
+        // 20,000 car emoji are 40,000 UTF-16 characters but 80,000 UTF-8 bytes.
+        var emoji = string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(0x1F697), 20_000));
+        var (message, issues) = ContactRequest.Read(Parse($$"""{"name":"A","email":"a@example.test","message":"{{emoji}}"}"""));
+        Assert.Null(message);
+        Assert.Equal([new("message", "Too big: expected string to have <=65535 bytes")], issues);
+    }
+
+    [Fact]
     public void Settings_are_stored_as_javascript_would_stringify_them()
     {
-        var (settings, error) = SettingsRequest.Read(Parse("""{"text":"Drenas ë <b>","number":12.50,"whole":3.0,"zero":-0,"list":[1, {"a" : null}],"flag":false}"""));
+        var (settings, error) = SettingsRequest.Read(Parse("""{"text":"Drenas ë <b>","number":12.50,"whole":3.0,"zero":-0,"tiny":1e-6,"huge":1E20,"list":[1, {"a" : null}],"flag":false}"""));
 
         Assert.Null(error);
         Assert.Equal(
@@ -44,6 +57,8 @@ public class ContactAndSettingsRequestTests
                 new("number", "12.5"),
                 new("whole", "3"),
                 new("zero", "0"),
+                new("tiny", "0.000001"),
+                new("huge", "100000000000000000000"),
                 new("list", """[1,{"a":null}]"""),
                 new("flag", "false"),
             ],
