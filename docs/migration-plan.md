@@ -37,7 +37,7 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 4 | `/reservations` (create, mine, get, cancel), `POST /reviews` | ✅ done | Same per-car `GET_LOCK` and row locks as Express, so both can take bookings at once |
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
-| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | 🚧 in progress (`/admin/pricing`, `/admin/loyalty`, `/admin/notifications`, `/admin/expenses` done) | Self-contained groups on their own tables |
+| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | 🚧 in progress (`/admin/pricing`, `/admin/loyalty`, `/admin/notifications`, `/admin/expenses`, `/admin/maintenance` done) | Self-contained groups on their own tables |
 | 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices) and `/upload` | ⏳ | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
 | 7 | Retire Express | ⏳ | Move schema migrations into this repo |
 
@@ -123,3 +123,9 @@ sends 18, so restart Express before running it twice in a row.
 | `POST`/`PUT /admin/expenses` with an unknown `car_id` or `category`, an `amount` that is not a number or beyond ±99,999,999.99, or an `expense_date` that is not `YYYY-MM-DD` | MySQL rejects the row (500); `parseFloat` keeps the leading digits of `"12abc"` | 400 ("Car not found" for the car) | A bad body is the client's error |
 | Order of expenses on the same day, and of equal totals in `/admin/expenses/summary` | Left to MySQL, so pages can overlap | Broken by id (category for the totals) | Stable pages |
 | `/admin/expenses` `page`/`limit` | `parseInt`, unbounded; a non-number makes the query fail | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
+| `PUT /admin/maintenance/records/:id/complete` | Reads the record, then updates it and inserts the expense outside a transaction; two requests at once can both complete it and add two expenses | One transaction with a row lock: the second request gets 400 "Record is already completed", and only one expense is added | A cost is recorded once |
+| `/admin/maintenance` writes with an unknown `car_id` or `maintenance_type_id`, a non-number `cost`/`mileage_at_service`/interval, a bad `status`, or a `scheduled_date` that is not `YYYY-MM-DD` | MySQL rejects the row (500 with the SQL error) | 400 ("Car not found" / "Maintenance type not found" for the references) | A bad body is the client's error |
+| `POST /admin/maintenance/types` with `interval_days`/`interval_km` sent as the text `"0"` | Stored as 0 (`"0"` is truthy in JavaScript), while the number 0 is stored as null | Null either way | 0 means no interval |
+| `cost`, `mileage_at_service`, `interval_days`, `interval_km` sent as `null` on a `PUT` | Stored as null | Same; negative values are refused | Clears the value on purpose |
+| Order of maintenance types with the same name, and of records on the same date (lists and alerts) | Left to MySQL | Broken by id | Stable pages |
+| `/admin/maintenance/records` and `/car/:carId` `page`/`limit` | `parseInt`, unbounded | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |

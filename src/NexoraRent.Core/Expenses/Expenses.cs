@@ -131,7 +131,7 @@ public static class ExpenseRequest
         if (reader.Has("category", out _)) changes = changes with { Category = reader.OneOf("category", ExpenseCategories.All)! };
         if (reader.Has("description", out _)) changes = changes with { Description = reader.NullableText("description", MaxDescriptionLength) };
         if (reader.Has("amount", out _)) changes = changes with { Amount = reader.NonZeroMoney("amount") };
-        if (reader.Has("expense_date", out _)) changes = changes with { ExpenseDate = RequiredDate(reader, "expense_date") };
+        if (reader.Has("expense_date", out _)) changes = changes with { ExpenseDate = reader.RequiredDate("expense_date") };
         if (reader.Has("vendor", out _)) changes = changes with { Vendor = reader.NullableText("vendor", MaxVendorLength) };
 
         if (reader.Error is not null)
@@ -141,9 +141,6 @@ public static class ExpenseRequest
 
         return changes.IsEmpty ? (null, NoFieldsMessage) : (changes, null);
     }
-
-    private static DateOnly RequiredDate(BodyReader reader, string key) =>
-        reader.OptionalDate(key) ?? reader.Fail<DateOnly>($"{key} must be a date (YYYY-MM-DD)");
 }
 
 /// <summary>Mirrors <c>server/src/routes/admin.expenses.routes.js</c>.</summary>

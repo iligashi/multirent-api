@@ -139,6 +139,31 @@ public sealed class BodyReader(JsonElement body)
             : Fail<DateOnly?>($"{key} must be a date (YYYY-MM-DD)");
     }
 
+    /// <summary>A <c>DATE</c> sent as <c>YYYY-MM-DD</c>; anything else, empty or null included, is an error.</summary>
+    public DateOnly RequiredDate(string key) =>
+        OptionalDate(key) ?? Fail<DateOnly>($"{key} must be a date (YYYY-MM-DD)");
+
+    /// <summary>A nullable <c>DATE</c>: null clears it, otherwise it must be <c>YYYY-MM-DD</c>.</summary>
+    public DateOnly? NullableDate(string key) =>
+        Value(key) is { ValueKind: JsonValueKind.Null } ? null : RequiredDate(key);
+
+    /// <summary>A nullable <c>INT</c>: null clears it, otherwise a whole number in range.</summary>
+    public int? NullableWholeNumber(string key, int min = int.MinValue, int max = int.MaxValue) =>
+        Value(key) is { ValueKind: JsonValueKind.Null } ? null : WholeNumber(key, min, max);
+
+    /// <summary>A nullable <c>DECIMAL(10,2)</c> that cannot be negative: null clears it.</summary>
+    public decimal? NullableAmount(string key)
+    {
+        if (Value(key) is { ValueKind: JsonValueKind.Null })
+        {
+            return null;
+        }
+
+        return DecimalValue(key) is { } value && value >= 0 && value <= MaxMoney
+            ? Math.Round(value, 2, MidpointRounding.AwayFromZero)
+            : Fail<decimal?>($"{key} must be a number from 0 to {MaxMoneyText}");
+    }
+
     /// <summary>Records <paramref name="message"/> unless an earlier field already failed.</summary>
     public T? Fail<T>(string message)
     {
