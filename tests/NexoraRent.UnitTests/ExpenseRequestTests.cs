@@ -20,6 +20,7 @@ public class ExpenseRequestTests
     [InlineData("""{"car_id":"c1","category":"food","amount":5,"expense_date":"2026-11-02"}""", "category must be one of")]
     [InlineData("""{"car_id":"c1","category":"tax","amount":"lots","expense_date":"2026-11-02"}""", "amount must be a number other than 0")]
     [InlineData("""{"car_id":"c1","category":"tax","amount":100000000,"expense_date":"2026-11-02"}""", "amount must be a number other than 0")]
+    [InlineData("""{"car_id":"c1","category":"tax","amount":-79228162514264337593543950335,"expense_date":"2026-11-02"}""", "amount must be a number other than 0")]
     [InlineData("""{"car_id":"c1","category":"tax","amount":5,"expense_date":"02/11/2026"}""", "expense_date must be a date")]
     [InlineData("""{"car_id":7,"category":"tax","amount":5,"expense_date":"2026-11-02"}""", "car_id must be text")]
     public void Bad_expenses_are_rejected(string body, string message)

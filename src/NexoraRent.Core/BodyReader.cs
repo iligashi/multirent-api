@@ -93,7 +93,8 @@ public sealed class BodyReader(JsonElement body)
     public decimal NonZeroMoney(string key)
     {
         var number = DecimalValue(key);
-        return number is { } value && value != 0 && Math.Abs(value) <= MaxMoney
+        // Both bounds, not Math.Abs, which overflows on decimal.MinValue.
+        return number is { } value && value != 0 && value >= -MaxMoney && value <= MaxMoney
             ? Math.Round(value, 2, MidpointRounding.AwayFromZero)
             : Fail<decimal>($"{key} must be a number other than 0, from -{MaxMoneyText} to {MaxMoneyText}");
     }
