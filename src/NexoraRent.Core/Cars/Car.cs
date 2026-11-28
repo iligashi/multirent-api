@@ -10,7 +10,7 @@ namespace NexoraRent.Core.Cars;
 /// vehicle, and only admin endpoints may return them.
 /// </para>
 /// </summary>
-public sealed record Car
+public record Car
 {
     public required string Id { get; init; }
     public required string Brand { get; init; }

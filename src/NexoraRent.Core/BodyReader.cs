@@ -187,6 +187,22 @@ public sealed class BodyReader(JsonElement body)
             : Fail<decimal?>($"{key} must be a number from 0 to {MaxMoneyText}");
     }
 
+    /// <summary>
+    /// Whether the key holds no value: missing, null or empty text. HTML forms send a cleared
+    /// number field as <c>""</c>, so the optional readers below treat it as not given.
+    /// </summary>
+    public bool IsBlank(string key) =>
+        Value(key) is not { } value
+        || value.ValueKind == JsonValueKind.Null
+        || (value.ValueKind == JsonValueKind.String && value.GetString()!.Length == 0);
+
+    /// <summary>An optional <c>INT</c>: blank (see <see cref="IsBlank"/>) is null, otherwise a whole number in range.</summary>
+    public int? OptionalWholeNumber(string key, int min = int.MinValue, int max = int.MaxValue) =>
+        IsBlank(key) ? null : WholeNumber(key, min, max);
+
+    /// <summary>An optional <c>DECIMAL(10,2)</c> that cannot be negative: blank is null.</summary>
+    public decimal? OptionalAmount(string key) => IsBlank(key) ? null : NullableAmount(key);
+
     /// <summary>Whether the text fits: in characters for a <c>VARCHAR</c>, in UTF-8 bytes for a <c>TEXT</c> column.</summary>
     private static bool Fits(string text, int maxLength) =>
         text.Length <= maxLength && (maxLength != TextColumnBytes || Encoding.UTF8.GetByteCount(text) <= TextColumnBytes);

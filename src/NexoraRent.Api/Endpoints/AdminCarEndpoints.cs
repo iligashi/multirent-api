@@ -1,0 +1,112 @@
+using NexoraRent.Api.Auth;
+using NexoraRent.Api.Http;
+using NexoraRent.Core.Cars;
+
+namespace NexoraRent.Api.Endpoints;
+
+/// <summary>
+/// Ported from the car routes of <c>server/src/routes/admin.routes.js</c>. Staff can read a car;
+/// every write needs a manager or owner. Image uploads (<c>POST /cars/:id/images</c>) are not
+/// ported yet and still go to Express.
+/// </summary>
+internal static class AdminCarEndpoints
+{
+    private const string CarNotFound = "Car not found";
+
+    public static RouteGroupBuilder MapAdminCarEndpoints(this RouteGroupBuilder api)
+    {
+        var cars = api.MapGroup("/admin/cars").WithTags("Admin: cars").RequireAdmin();
+
+        cars.MapGet("/{id}", GetAsync).WithName("AdminGetCar");
+        cars.MapPost("/", CreateAsync).RequireManager().WithName("AdminCreateCar");
+        cars.MapPut("/{id}", UpdateAsync).RequireManager().WithName("AdminUpdateCar");
+        cars.MapDelete("/{id}", DeactivateAsync).RequireManager().WithName("AdminDeactivateCar");
+        cars.MapPatch("/{id}/toggle", ToggleAsync).RequireManager().WithName("AdminToggleCar");
+        cars.MapPost("/{id}/images/url", AddImageAsync).RequireManager().WithName("AdminAddCarImageByUrl");
+        cars.MapDelete("/{carId}/images/{imageId}", DeleteImageAsync).RequireManager().WithName("AdminDeleteCarImage");
+
+        return api;
+    }
+
+    private static async Task<IResult> GetAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.GetAsync(id, cancellationToken) is { } car
+            ? Results.Ok(new { car })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+
+    private static async Task<IResult> CreateAsync(HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (car, error) = AdminCarRequest.ReadNew(body);
+        return car is null
+            ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
+            : WriteResult(await repository.CreateAsync(car, cancellationToken), StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> UpdateAsync(string id, HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (changes, error) = AdminCarRequest.ReadChanges(body);
+        if (changes is null)
+        {
+            // A missing car is answered first, as Express would (it checks after its UPDATE).
+            return await repository.ExistsAsync(id, cancellationToken)
+                ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
+                : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+        }
+
+        return WriteResult(await repository.UpdateAsync(id, changes, cancellationToken), StatusCodes.Status200OK);
+    }
+
+    private static async Task<IResult> DeactivateAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeactivateAsync(id, cancellationToken)
+            ? Results.Ok(new { message = "Car deactivated" })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+
+    private static async Task<IResult> ToggleAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.ToggleAsync(id, cancellationToken) is { } car
+            ? Results.Ok(new { car })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+
+    private static async Task<IResult> AddImageAsync(string id, HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (image, error) = AdminCarRequest.ReadImage(body);
+        if (image is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        return await repository.AddImageAsync(id, image, cancellationToken) is { } saved
+            ? Results.Json(new { image = saved }, statusCode: StatusCodes.Status201Created)
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+    }
+
+    private static async Task<IResult> DeleteImageAsync(string carId, string imageId, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeleteImageAsync(carId, imageId, cancellationToken)
+            ? Results.Ok(new { message = "Image deleted" })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, "Image not found");
+
+    private static IResult WriteResult(CarWrite result, int successStatus) => result.Status switch
+    {
+        CarWriteStatus.NotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound),
+        CarWriteStatus.DuplicateSlug => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this brand, model and year already exists"),
+        CarWriteStatus.DuplicateLicensePlate => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this license plate already exists"),
+        CarWriteStatus.DuplicateVin => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this VIN already exists"),
+        _ => Results.Json(new { car = result.Car }, statusCode: successStatus),
+    };
+}

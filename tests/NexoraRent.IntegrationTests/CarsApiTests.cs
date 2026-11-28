@@ -8,6 +8,7 @@ namespace NexoraRent.IntegrationTests;
 /// Checks the cars endpoints against a real MySQL database and the JSON shape
 /// the Next.js client reads (snake_case keys, numbers, booleans).
 /// </summary>
+[Collection(FleetTests.Name)]
 public class CarsApiTests(ApiFixture api)
 {
     private HttpClient Client => api.CreateClient();
