@@ -121,9 +121,9 @@ public static class MaintenanceRequest
         var name = reader.RequiredText("name", MaxNameLength);
         var description = reader.OptionalText("description", MaxTextLength);
 
-        // `interval_days || null`: 0 or missing is no interval.
-        var days = reader.IsTruthy("interval_days") ? reader.WholeNumber("interval_days", 1) : (int?)null;
-        var km = reader.IsTruthy("interval_km") ? reader.WholeNumber("interval_km", 1) : (int?)null;
+        // `interval_days || null`: missing or 0 (the number or the text "0") is no interval.
+        var days = Interval(reader, "interval_days");
+        var km = Interval(reader, "interval_km");
 
         return reader.Error is null ? (new NewMaintenanceType(name!, description, days, km), null) : (null, reader.Error);
     }
@@ -185,6 +185,9 @@ public static class MaintenanceRequest
 
         return reader.Error is null ? (new MaintenanceCompletion(cost, mileage), null) : (null, reader.Error);
     }
+
+    private static int? Interval(BodyReader reader, string key) =>
+        reader.IsTruthy(key) && reader.WholeNumber(key, 0) is var value and > 0 ? value : null;
 
     private static (T? Changes, string? Error) Finish<T>(BodyReader reader, T changes, bool isEmpty)
         where T : class

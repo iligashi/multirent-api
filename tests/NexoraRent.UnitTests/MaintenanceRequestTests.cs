@@ -14,12 +14,21 @@ public class MaintenanceRequestTests
         Assert.Equal(new NewMaintenanceType("Oil", null, 90, null), type);
     }
 
+    [Fact]
+    public void A_zero_interval_sent_as_text_is_no_interval_too()
+    {
+        var (type, error) = MaintenanceRequest.ReadNewType(Parse("""{"name":"Oil","interval_days":"0","interval_km":"0"}"""));
+
+        Assert.Null(error);
+        Assert.Equal(new NewMaintenanceType("Oil", null, null, null), type);
+    }
+
     [Theory]
     [InlineData("{}", MaintenanceRequest.TypeNameRequiredMessage)]
     [InlineData("""{"name":""}""", MaintenanceRequest.TypeNameRequiredMessage)]
     [InlineData("""{"name":7}""", "name must be text")]
     [InlineData("""{"name":"Oil","interval_days":"often"}""", "interval_days must be a whole number")]
-    [InlineData("""{"name":"Oil","interval_km":-5}""", "interval_km must be from 1")]
+    [InlineData("""{"name":"Oil","interval_km":-5}""", "interval_km must be from 0")]
     public void Bad_types_are_rejected(string body, string message)
     {
         var (type, error) = MaintenanceRequest.ReadNewType(Parse(body));
