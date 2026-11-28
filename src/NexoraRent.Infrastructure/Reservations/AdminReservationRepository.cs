@@ -2,6 +2,7 @@ using System.Globalization;
 using Dapper;
 using MySqlConnector;
 using NexoraRent.Core;
+using NexoraRent.Core.Documents;
 using NexoraRent.Core.Loyalty;
 using NexoraRent.Core.Reservations;
 using NexoraRent.Infrastructure.Data;
@@ -286,6 +287,46 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             WHERE r.id = @id
             """,
             new { id }, cancellationToken: cancellationToken));
+    }
+
+    public async Task<InvoiceData?> GetInvoiceAsync(string id, CancellationToken cancellationToken)
+    {
+        const string sql = """
+            SELECT r.reservation_no, r.created_at, r.status, r.pickup_date, r.dropoff_date, r.total_days,
+              r.daily_rate, r.extras_total, r.discount, r.total_price,
+              c.brand, c.model, c.year, c.color, c.license_plate, c.category,
+              pl.name AS pickup_location_name, pl.address AS pickup_address,
+              dl.name AS dropoff_location_name, dl.address AS dropoff_address,
+              COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name,
+              COALESCE(r.guest_email, u.email) AS customer_email,
+              COALESCE(r.guest_phone, u.phone) AS customer_phone
+            FROM reservations r
+            JOIN cars c ON c.id = r.car_id
+            LEFT JOIN locations pl ON pl.id = r.pickup_location
+            LEFT JOIN locations dl ON dl.id = r.dropoff_location
+            LEFT JOIN users u ON u.id = r.user_id
+            WHERE r.id = @id;
+
+            SELECT e.name, re.quantity, re.price
+            FROM reservation_extras re
+            JOIN extras e ON e.id = re.extra_id
+            WHERE re.reservation_id = @id
+            ORDER BY e.name, re.id;
+
+            SELECT `key`, value FROM settings WHERE `key` IN ('company_name', 'company_address', 'company_phone', 'company_email');
+            """;
+
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { id }, cancellationToken: cancellationToken));
+        var invoice = await results.ReadSingleOrDefaultAsync<InvoiceData>();
+        if (invoice is null)
+        {
+            return null;
+        }
+
+        var extras = (await results.ReadAsync<InvoiceExtra>()).AsList();
+        var settings = (await results.ReadAsync<(string Key, string Value)>()).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
+        return invoice with { Extras = extras, Settings = settings };
     }
 
     private static async Task<string> CarOfAsync(MySqlConnection connection, string id, CancellationToken cancellationToken) =>

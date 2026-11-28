@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using NexoraRent.Core.Documents;
 using NexoraRent.Core.Validation;
 
 namespace NexoraRent.Core.Reservations;
@@ -217,4 +218,7 @@ public interface IAdminReservationRepository
     Task<(AdminReservation Reservation, IReadOnlyDictionary<string, object> Changes)> ExtendAsync(string id, int extraDays, CancellationToken cancellationToken);
 
     Task<AdminCreatedReservation> GetCreatedAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>The booking, its extras and the company settings for its invoice, or null.</summary>
+    Task<InvoiceData?> GetInvoiceAsync(string id, CancellationToken cancellationToken);
 }

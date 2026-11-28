@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core;
+using NexoraRent.Core.Documents;
 using NexoraRent.Core.Notifications;
 using NexoraRent.Core.Reservations;
 
@@ -8,7 +9,7 @@ namespace NexoraRent.Api.Endpoints;
 
 /// <summary>
 /// The reservation routes of <c>server/src/routes/admin.routes.js</c>, open to staff, managers and
-/// owners as in Express. The invoice PDF stays on Express for now.
+/// owners as in Express.
 /// </summary>
 internal static partial class AdminReservationEndpoints
 {
@@ -25,6 +26,7 @@ internal static partial class AdminReservationEndpoints
         reservations.MapPost("/", CreateAsync).WithName("AdminCreateReservation");
         reservations.MapPut("/{id}/status", UpdateStatusAsync).WithName("AdminUpdateReservationStatus");
         reservations.MapPut("/{id}/extend", ExtendAsync).WithName("AdminExtendReservation");
+        reservations.MapGet("/{id}/invoice", InvoiceAsync).WithName("AdminReservationInvoice");
 
         return api;
     }
@@ -166,6 +168,18 @@ internal static partial class AdminReservationEndpoints
         {
             return ErrorHandling.Error(ReservationEndpoints.StatusCode(exception.Failure), exception.Message);
         }
+    }
+
+    private static async Task<IResult> InvoiceAsync(string id, HttpContext context, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    {
+        if (await repository.GetInvoiceAsync(id, cancellationToken) is not { } invoice)
+        {
+            return ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found");
+        }
+
+        // Shown in the browser, as Express sends it.
+        context.Response.Headers.ContentDisposition = $"inline; filename={InvoicePdf.FileName(invoice.ReservationNo)}";
+        return Results.Bytes(InvoicePdf.Render(invoice), "application/pdf");
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Status notification failed for reservation {ReservationId} ({Status})")]
