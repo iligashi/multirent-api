@@ -219,6 +219,30 @@ public class AdminReservationApiTests(ApiFixture api)
         Assert.All(bookings, b => Assert.True(b.GetProperty("status").GetString() is not ("cancelled" or "rejected")));
     }
 
+    [Fact]
+    public async Task The_invoice_is_a_pdf_shown_inline()
+    {
+        var id = await BookAsync(TestData.SkodaId, "2032-08-10T10:00:00", "2032-08-12T10:00:00", "confirmed", extras: true);
+        await using var db = await api.OpenDatabaseAsync();
+        var number = await db.QuerySingleAsync<string>("SELECT reservation_no FROM reservations WHERE id = @id", new { id });
+
+        var response = await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{id}/invoice", Staff);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal($"inline; filename=invoice-{number}.pdf", response.Content.Headers.ContentDisposition?.ToString());
+        var pdf = Encoding.Latin1.GetString(await response.Content.ReadAsByteArrayAsync(Cancel));
+        Assert.StartsWith("%PDF-1.3", pdf, StringComparison.Ordinal);
+        Assert.Contains($"(#{number}) Tj", pdf, StringComparison.Ordinal);
+        Assert.Contains("(Calendar Customer) Tj", pdf, StringComparison.Ordinal);
+        Assert.Contains("(GPS Navigation) Tj", pdf, StringComparison.Ordinal);
+
+        var missing = await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{Guid.NewGuid()}/invoice", Staff);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("Reservation not found", await ErrorAsync(missing));
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{id}/invoice", TestData.AccessToken(TestData.CustomerId))).StatusCode);
+    }
+
     private static string Booking(string carId, string pickup, string dropoff, string more) =>
         $$"""{"car_id":"{{carId}}","pickup_location":"{{TestData.DrenasId}}","dropoff_location":"{{TestData.AirportId}}","pickup_date":"{{pickup}}","dropoff_date":"{{dropoff}}",{{more}}}""";
 

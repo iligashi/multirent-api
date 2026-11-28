@@ -133,6 +133,38 @@ public class AdminReservationParityTests
         }
     }
 
+    [Fact]
+    public async Task Invoices_are_sent_alike()
+    {
+        var staff = await AdminParity.TokenForRoleAsync("staff");
+        await AdminParity.AssertSameAsync(HttpMethod.Get, $"{Reservations}/{Guid.NewGuid()}/invoice", null, staff);
+
+        // pdfkit compresses its drawing and .NET does not, so the files differ; the headers must not.
+        var id = await InsertBookingAsync();
+        try
+        {
+            var express = await InvoiceAsync(ParityEnvironment.ExpressUrl!, id, staff);
+            var dotnet = await InvoiceAsync(ParityEnvironment.DotnetUrl!, id, staff);
+            Assert.Equal(express, dotnet);
+            Assert.Equal((200, "application/pdf", $"inline; filename=invoice-DRC-PARITY-{id[..8]}.pdf", "%PDF-"), express);
+        }
+        finally
+        {
+            await DeleteAsync(id);
+        }
+    }
+
+    private static async Task<(int Status, string? ContentType, string? Disposition, string Start)> InvoiceAsync(Uri baseUrl, string id, string token)
+    {
+        using var http = new HttpClient(new HttpClientHandler { UseCookies = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUrl, $"{Reservations}/{id}/invoice"));
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(request, TestContext.Current.CancellationToken);
+        var bytes = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
+        return ((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType,
+            response.Content.Headers.ContentDisposition?.ToString(), System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(5, bytes.Length)));
+    }
+
     private static async Task<string> FirstCarAsync()
     {
         await using var db = await ParityEnvironment.OpenDatabaseAsync();
