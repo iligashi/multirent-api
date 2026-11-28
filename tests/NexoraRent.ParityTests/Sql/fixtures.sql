@@ -82,3 +82,19 @@ FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
 INSERT INTO car_expenses (id, car_id, category, description, amount, expense_date, vendor, created_by)
 SELECT 'dddddddd-0000-4000-8000-000000000303', id, 'insurance', 'Parity yearly', 480.00, '2024-01-20', 'Parity Insure', NULL
 FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+
+-- Maintenance types and records for the /admin/maintenance parity tests, on the first available
+-- car (by slug). Due dates are relative to today so the alerts always have one upcoming and one
+-- overdue record.
+INSERT INTO maintenance_types (id, name, description, interval_km, interval_days, estimated_cost, is_active) VALUES
+  ('dddddddd-0000-4000-8000-000000000401', 'Parity oil change', 'Every 90 days', 10000, 90, 80.00, true),
+  ('dddddddd-0000-4000-8000-000000000402', 'Parity inspection', NULL, NULL, NULL, NULL, true);
+INSERT INTO maintenance_records (id, car_id, maintenance_type_id, status, scheduled_date, next_due_date, vendor, notes)
+SELECT 'dddddddd-0000-4000-8000-000000000411', id, 'dddddddd-0000-4000-8000-000000000401', 'scheduled', '2026-08-01', CURDATE() + INTERVAL 10 DAY, 'Parity Garage', 'Upcoming'
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+INSERT INTO maintenance_records (id, car_id, maintenance_type_id, status, scheduled_date, next_due_date, vendor, notes)
+SELECT 'dddddddd-0000-4000-8000-000000000412', id, 'dddddddd-0000-4000-8000-000000000402', 'scheduled', '2026-07-01', CURDATE() - INTERVAL 5 DAY, NULL, 'Overdue'
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+INSERT INTO maintenance_records (id, car_id, maintenance_type_id, status, scheduled_date, completed_date, cost)
+SELECT 'dddddddd-0000-4000-8000-000000000413', id, 'dddddddd-0000-4000-8000-000000000401', 'completed', '2026-06-01', '2026-06-02', 75.00
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;

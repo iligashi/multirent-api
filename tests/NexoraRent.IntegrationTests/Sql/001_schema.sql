@@ -222,6 +222,40 @@ CREATE TABLE car_expenses (
   FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE maintenance_types (
+  id CHAR(36) PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  description TEXT,
+  interval_km INT,
+  interval_days INT,
+  estimated_cost DECIMAL(10,2),
+  is_active TINYINT(1) DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE maintenance_records (
+  id CHAR(36) PRIMARY KEY,
+  car_id CHAR(36) NOT NULL,
+  maintenance_type_id CHAR(36) NOT NULL,
+  status ENUM('scheduled','in_progress','completed','cancelled','overdue') DEFAULT 'scheduled',
+  scheduled_date DATE,
+  completed_date DATE,
+  mileage_at_service INT,
+  next_due_mileage INT,
+  next_due_date DATE,
+  cost DECIMAL(10,2),
+  vendor VARCHAR(200),
+  notes TEXT,
+  created_by CHAR(36),
+  created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_maint_car (car_id),
+  INDEX idx_maint_status (status),
+  INDEX idx_maint_due (next_due_date),
+  FOREIGN KEY (car_id) REFERENCES cars(id) ON DELETE CASCADE,
+  FOREIGN KEY (maintenance_type_id) REFERENCES maintenance_types(id),
+  FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE reviews (
   id CHAR(36) PRIMARY KEY,
   user_id CHAR(36) NOT NULL,
