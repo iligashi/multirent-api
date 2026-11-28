@@ -89,6 +89,7 @@ public sealed class ApiFixture : IAsyncLifetime
             // All test clients share one rate-limit partition, so lift the 20-per-15-minutes booking limit.
             builder.UseSetting("RateLimits:ReservationsPerWindow", "100000");
             builder.UseSetting("RateLimits:AuthPerWindow", "100000");
+            builder.UseSetting("RateLimits:ContactPerWindow", "100000");
         });
     }
 

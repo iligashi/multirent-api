@@ -78,6 +78,8 @@ v1.MapAdminNotificationEndpoints();
 v1.MapAdminExpenseEndpoints();
 v1.MapAdminMaintenanceEndpoints();
 v1.MapAdminDeliveryEndpoints();
+v1.MapAdminOverviewEndpoints();
+v1.MapContactEndpoints();
 
 app.MapFallback(() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Route not found"));
 
