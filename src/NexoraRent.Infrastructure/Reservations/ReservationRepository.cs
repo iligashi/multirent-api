@@ -24,34 +24,17 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         LEFT JOIN locations dl ON dl.id = r.dropoff_location
         """;
 
-    // Same name as acquireCarReservationLock in Express: both APIs queue on one lock per car.
-    private const int LockTimeoutSeconds = 30;
-
     public async Task<Reservation> CreateAsync(NewReservation reservation, string? userId, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(reservation);
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var lockName = $"nexorarent:reservation:{reservation.CarId}";
-
-        var acquired = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-            "SELECT GET_LOCK(@lockName, @timeout)", new { lockName, timeout = LockTimeoutSeconds }, cancellationToken: cancellationToken));
-        if (acquired != 1)
-        {
-            throw new ReservationException(ReservationFailure.Busy, "Reservation system is busy; try again shortly");
-        }
-
-        try
+        return await CarReservationLock.RunAsync(connection, reservation.CarId, async () =>
         {
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             var created = await InsertAsync(connection, transaction, reservation, userId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return created;
-        }
-        finally
-        {
-            // Release even when the request was cancelled, or the car stays locked for this connection's lifetime.
-            await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                "SELECT RELEASE_LOCK(@lockName)", new { lockName }, cancellationToken: CancellationToken.None));
-        }
+        }, cancellationToken);
     }
 
     private async Task<Reservation> InsertAsync(
@@ -110,8 +93,8 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
               pickup_date, dropoff_date, status, total_days, daily_rate, extras_total, total_price,
               guest_name, guest_email, guest_phone, notes, admin_notes)
             VALUES (@id, @reservationNo, @userId, @carId, @pickupLocation, @dropoffLocation,
-              @pickup, @dropoff, 'pending', @days, @dailyRate, @extrasTotal, @totalPrice,
-              @guestName, @guestEmail, @guestPhone, @notes, NULL)
+              @pickup, @dropoff, @status, @days, @dailyRate, @extrasTotal, @totalPrice,
+              @guestName, @guestEmail, @guestPhone, @notes, @adminNotes)
             """, new
         {
             id,
@@ -130,6 +113,8 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
             guestEmail = request.GuestEmail,
             guestPhone = request.GuestPhone,
             notes = request.Notes,
+            status = request.Status,
+            adminNotes = request.AdminNotes,
         }));
 
         foreach (var extra in extras)

@@ -6,7 +6,7 @@ namespace NexoraRent.Api.Endpoints;
 
 /// <summary>
 /// Customer reservations, ported from <c>server/src/routes/reservations.routes.js</c>.
-/// Admin reservation routes stay on Express for now; both use the same per-car lock.
+/// The admin routes are in <see cref="AdminReservationEndpoints"/>; both take the same per-car lock.
 /// </summary>
 internal static class ReservationEndpoints
 {
@@ -74,7 +74,7 @@ internal static class ReservationEndpoints
         }
     }
 
-    private static int StatusCode(ReservationFailure failure) => failure switch
+    internal static int StatusCode(ReservationFailure failure) => failure switch
     {
         ReservationFailure.NotFound => StatusCodes.Status404NotFound,
         ReservationFailure.Conflict => StatusCodes.Status409Conflict,

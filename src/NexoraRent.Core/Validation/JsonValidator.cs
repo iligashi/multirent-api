@@ -82,6 +82,25 @@ public sealed partial class JsonValidator
         return text;
     }
 
+    /// <summary>An optional <c>z.enum(options)</c>: any other value, text or not, is one issue that skips refinements.</summary>
+    public string? ReadOptionalEnum(JsonElement parent, string name, IReadOnlyList<string> options, string? path = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!parent.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.String && options.Contains(value.GetString()!, StringComparer.Ordinal))
+        {
+            return value.GetString();
+        }
+
+        AddIssue(path ?? name, $"Invalid option: expected one of {string.Join('|', options.Select(option => $"\"{option}\""))}");
+        Aborted = true;
+        return null;
+    }
+
     /// <summary>A whole number in a range, like <c>z.number().int().min(min).max(max)</c>.</summary>
     public int? ReadInteger(JsonElement parent, string name, int min, int max, bool required, string? path = null)
     {

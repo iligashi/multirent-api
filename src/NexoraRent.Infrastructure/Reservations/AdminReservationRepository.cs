@@ -1,0 +1,319 @@
+using System.Globalization;
+using Dapper;
+using MySqlConnector;
+using NexoraRent.Core;
+using NexoraRent.Core.Loyalty;
+using NexoraRent.Core.Reservations;
+using NexoraRent.Infrastructure.Data;
+
+namespace NexoraRent.Infrastructure.Reservations;
+
+/// <summary>
+/// The reservation routes of <c>admin.routes.js</c> and <c>updateReservationStatus</c> /
+/// <c>extendReservation</c> in <c>services/reservations.js</c>. Writes take the same per-car lock
+/// as every booking, so they never interleave with a booking of the same car on either API.
+/// </summary>
+public sealed class AdminReservationRepository(MySqlConnectionFactory connections) : IAdminReservationRepository
+{
+    private const string Columns = ReservationSql.Columns;
+
+    private const string Customer = """
+        COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name,
+        COALESCE(r.guest_phone, u.phone) AS customer_phone,
+        COALESCE(r.guest_email, u.email) AS customer_email
+        """;
+
+    private const string WithCarAndCustomer = """
+        FROM reservations r
+        JOIN cars c ON c.id = r.car_id
+        LEFT JOIN users u ON u.id = r.user_id
+        """;
+
+    private const string OverlapSql = """
+        SELECT id FROM reservations
+        WHERE car_id = @carId AND id <> @id AND status IN ('pending', 'confirmed', 'active')
+          AND pickup_date < @dropoff AND dropoff_date > @pickup
+        LIMIT 1 FOR UPDATE
+        """;
+
+    private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+
+    public async Task<AdminReservationPage> ListAsync(AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(paging);
+
+        var conditions = new List<string>();
+        if (filter.Status is not null)
+        {
+            conditions.Add("r.status = @status");
+        }
+
+        if (filter.CarId is not null)
+        {
+            conditions.Add("r.car_id = @carId");
+        }
+
+        if (filter.Search is not null)
+        {
+            conditions.Add("(r.reservation_no LIKE @search OR r.guest_name LIKE @search OR CONCAT(u.first_name, ' ', u.last_name) LIKE @search)");
+        }
+
+        var where = conditions.Count > 0 ? $"WHERE {string.Join(" AND ", conditions)}" : string.Empty;
+        var sql = $"""
+            SELECT {Columns}, c.brand, c.model, {Customer}
+            {WithCarAndCustomer}
+            {where}
+            ORDER BY r.created_at DESC, r.id
+            LIMIT @limit OFFSET @offset;
+
+            SELECT COUNT(*) FROM reservations r LEFT JOIN users u ON u.id = r.user_id {where};
+            """;
+
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new
+        {
+            status = filter.Status,
+            carId = filter.CarId,
+            search = filter.Search is null ? null : $"%{filter.Search}%",
+            limit = paging.Limit,
+            offset = paging.Offset,
+        }, cancellationToken: cancellationToken));
+
+        var reservations = (await results.ReadAsync<AdminReservation>()).AsList();
+        return new AdminReservationPage(reservations, await results.ReadSingleAsync<int>());
+    }
+
+    public async Task<IReadOnlyList<CarCalendar>> CalendarAsync(CancellationToken cancellationToken)
+    {
+        // Two queries in place of Express's one query per car.
+        const string sql = """
+            SELECT c.id AS car_id, CONCAT(c.brand, ' ', c.model) AS car_name FROM cars c ORDER BY c.brand, c.model, c.id;
+
+            SELECT r.car_id, r.id, r.pickup_date AS start, r.dropoff_date AS `end`, r.status,
+              COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer
+            FROM reservations r
+            LEFT JOIN users u ON u.id = r.user_id
+            WHERE r.status NOT IN ('cancelled', 'rejected')
+            ORDER BY r.pickup_date, r.id;
+            """;
+
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, cancellationToken: cancellationToken));
+        var cars = (await results.ReadAsync<(string CarId, string CarName)>()).AsList();
+        var bookings = (await results.ReadAsync<CalendarRow>()).ToLookup(row => row.CarId, StringComparer.Ordinal);
+
+        return [.. cars.Select(car => new CarCalendar(car.CarId, car.CarName, [.. bookings[car.CarId].Select(row => new CalendarBooking
+        {
+            Id = row.Id,
+            Start = row.Start,
+            End = row.End,
+            Status = row.Status,
+            Customer = row.Customer,
+        })]))];
+    }
+
+    public async Task<StatusChange> UpdateStatusAsync(string id, string status, string? adminNotes, CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        var carId = await CarOfAsync(connection, id, cancellationToken);
+
+        return await CarReservationLock.RunAsync(connection, carId, async () =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            var occupying = AdminReservationRequest.OccupyingStatuses.Contains(status, StringComparer.Ordinal);
+
+            var carAvailable = await connection.QuerySingleOrDefaultAsync<bool?>(Command(
+                "SELECT is_available FROM cars WHERE id = @carId FOR UPDATE", new { carId }));
+            if (carAvailable is null)
+            {
+                throw new ReservationException(ReservationFailure.NotFound, "Car not found");
+            }
+
+            if (occupying && carAvailable == false)
+            {
+                throw new ReservationException(ReservationFailure.Conflict, "Car is not available");
+            }
+
+            var current = await connection.QuerySingleOrDefaultAsync<StatusRow>(Command(
+                "SELECT status, pickup_date, dropoff_date, user_id, total_price, loyalty_points_earned FROM reservations WHERE id = @id FOR UPDATE",
+                new { id }))
+                ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
+
+            if (occupying && await connection.QueryFirstOrDefaultAsync<string>(Command(
+                    OverlapSql, new { carId, id, pickup = current.PickupDate, dropoff = current.DropoffDate })) is not null)
+            {
+                throw new ReservationException(ReservationFailure.Conflict, "Car is not available for selected dates");
+            }
+
+            await connection.ExecuteAsync(Command(
+                "UPDATE reservations SET status = @status, admin_notes = COALESCE(@adminNotes, admin_notes) WHERE id = @id",
+                new { status, adminNotes, id }));
+
+            // Express earns again every time a booking is marked completed; here only the first time.
+            if (status == "completed" && current.Status != "completed" && current.UserId is not null && (current.LoyaltyPointsEarned ?? 0) == 0)
+            {
+                await EarnPointsAsync(connection, current.UserId, id, current.TotalPrice, Command);
+            }
+
+            var reservation = await connection.QuerySingleAsync<ReservationWithCustomer>(Command($"""
+                SELECT {Columns}, COALESCE(r.guest_phone, u.phone) AS customer_phone,
+                  COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name
+                FROM reservations r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = @id
+                """, new { id }));
+
+            await transaction.CommitAsync(cancellationToken);
+            return new StatusChange(current.Status, status, reservation);
+
+            CommandDefinition Command(string sql, object parameters) => new(sql, parameters, transaction, cancellationToken: cancellationToken);
+        }, cancellationToken);
+    }
+
+    /// <summary><c>earnLoyaltyPoints</c>: one point per whole euro, logged as an <c>earn</c> transaction.</summary>
+    private static async Task EarnPointsAsync(
+        MySqlConnection connection, string userId, string reservationId, decimal totalPrice, Func<string, object, CommandDefinition> command)
+    {
+        var points = (int)Math.Min(int.MaxValue, Math.Floor(totalPrice));
+        if (points <= 0)
+        {
+            return;
+        }
+
+        // The account is made on first use; the unique user_id keeps a racing request from making two.
+        await connection.ExecuteAsync(command(
+            "INSERT IGNORE INTO loyalty_accounts (id, user_id) VALUES (@id, @userId)", new { id = Guid.NewGuid().ToString(), userId }));
+        var account = await connection.QuerySingleAsync<(string Id, int? Balance, int? Lifetime)>(command(
+            "SELECT id, points_balance, lifetime_points FROM loyalty_accounts WHERE user_id = @userId FOR UPDATE", new { userId }));
+
+        if (LoyaltyPoints.Apply(account.Balance, account.Lifetime, points) is not { } totals)
+        {
+            // The totals would not fit their INT columns; Express fails here after the status changed.
+            return;
+        }
+
+        await connection.ExecuteAsync(command(
+            "UPDATE loyalty_accounts SET points_balance = @Balance, lifetime_points = @Lifetime, tier = @Tier WHERE id = @id",
+            new { totals.Balance, totals.Lifetime, totals.Tier, id = account.Id }));
+        await connection.ExecuteAsync(command(
+            """
+            INSERT INTO loyalty_transactions (id, account_id, reservation_id, type, points, description)
+            VALUES (@transactionId, @accountId, @reservationId, 'earn', @points, 'Earned from reservation')
+            """,
+            new { transactionId = Guid.NewGuid().ToString(), accountId = account.Id, reservationId, points }));
+        await connection.ExecuteAsync(command(
+            "UPDATE reservations SET loyalty_points_earned = @points WHERE id = @reservationId", new { points, reservationId }));
+    }
+
+    public async Task<(AdminReservation Reservation, IReadOnlyDictionary<string, object> Changes)> ExtendAsync(
+        string id, int extraDays, CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        var carId = await CarOfAsync(connection, id, cancellationToken);
+
+        return await CarReservationLock.RunAsync(connection, carId, async () =>
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            await connection.ExecuteAsync(Command("SELECT id FROM cars WHERE id = @carId FOR UPDATE", new { carId }));
+
+            var reservation = await connection.QuerySingleOrDefaultAsync<Reservation>(Command(
+                $"SELECT {Columns} FROM reservations r WHERE r.id = @id FOR UPDATE", new { id }))
+                ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
+            if (AdminReservationRequest.ClosedStatuses.Contains(reservation.Status, StringComparer.Ordinal))
+            {
+                throw new ReservationException(ReservationFailure.Invalid, $"Cannot extend a {reservation.Status} reservation");
+            }
+
+            var newDropoff = reservation.DropoffDate.AddDays(extraDays);
+            if (await connection.QueryFirstOrDefaultAsync<string>(Command(
+                    OverlapSql, new { carId, id, pickup = reservation.PickupDate, dropoff = newDropoff })) is not null)
+            {
+                throw new ReservationException(ReservationFailure.Conflict, "Car is not available for the extended dates");
+            }
+
+            var lines = (await connection.QueryAsync<(string Id, decimal Price)>(Command(
+                "SELECT id, price FROM reservation_extras WHERE reservation_id = @id ORDER BY id FOR UPDATE", new { id }))).AsList();
+            var extension = ReservationExtensions.Extend(new ExtensionInput(
+                reservation.PickupDate,
+                reservation.DropoffDate,
+                reservation.TotalDays,
+                reservation.DailyRate,
+                reservation.Discount,
+                reservation.ExtrasTotal,
+                [.. lines.Select(line => line.Price)]), extraDays);
+
+            for (var i = 0; i < lines.Count; i++)
+            {
+                await connection.ExecuteAsync(Command(
+                    "UPDATE reservation_extras SET price = @price WHERE id = @lineId", new { price = extension.NewExtraLinePrices[i], lineId = lines[i].Id }));
+            }
+
+            await connection.ExecuteAsync(Command(
+                """
+                UPDATE reservations SET dropoff_date = @dropoff, total_days = @days, extras_total = @extrasTotal, total_price = @totalPrice
+                WHERE id = @id
+                """,
+                new { dropoff = extension.NewDropoff, days = extension.NewTotalDays, extrasTotal = extension.NewExtrasTotal, totalPrice = extension.NewTotalPrice, id }));
+
+            var updated = await connection.QuerySingleAsync<AdminReservation>(Command(
+                $"SELECT {Columns}, c.brand, c.model, {Customer} {WithCarAndCustomer} WHERE r.id = @id", new { id }));
+            await transaction.CommitAsync(cancellationToken);
+
+            // The audit summary of extendReservation: dates as MySQL text, money as fixed-point text.
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["dropoff_date"] = new { from = Text(reservation.DropoffDate), to = Text(extension.NewDropoff) },
+                ["total_days"] = new { from = reservation.TotalDays, to = extension.NewTotalDays },
+                ["extras_total"] = new { from = Money(reservation.ExtrasTotal ?? 0), to = Money(extension.NewExtrasTotal) },
+                ["total_price"] = new { from = Money(reservation.TotalPrice), to = Money(extension.NewTotalPrice) },
+            };
+            return ((AdminReservation, IReadOnlyDictionary<string, object>))(updated, changes);
+
+            CommandDefinition Command(string sql, object parameters) => new(sql, parameters, transaction, cancellationToken: cancellationToken);
+        }, cancellationToken);
+    }
+
+    public async Task<AdminCreatedReservation> GetCreatedAsync(string id, CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        return await connection.QuerySingleAsync<AdminCreatedReservation>(new CommandDefinition(
+            $"""
+            SELECT {Columns}, c.brand, c.model,
+              pl.name AS pickup_location_name, dl.name AS dropoff_location_name
+            FROM reservations r
+            JOIN cars c ON c.id = r.car_id
+            LEFT JOIN locations pl ON pl.id = r.pickup_location
+            LEFT JOIN locations dl ON dl.id = r.dropoff_location
+            WHERE r.id = @id
+            """,
+            new { id }, cancellationToken: cancellationToken));
+    }
+
+    private static async Task<string> CarOfAsync(MySqlConnection connection, string id, CancellationToken cancellationToken) =>
+        await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT car_id FROM reservations WHERE id = @id", new { id }, cancellationToken: cancellationToken))
+        ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
+
+    private static string Text(DateTime value) => value.ToString(DateTimeFormat, CultureInfo.InvariantCulture);
+
+    private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private sealed class StatusRow
+    {
+        public required string Status { get; init; }
+        public DateTime PickupDate { get; init; }
+        public DateTime DropoffDate { get; init; }
+        public string? UserId { get; init; }
+        public decimal TotalPrice { get; init; }
+        public int? LoyaltyPointsEarned { get; init; }
+    }
+
+    private sealed class CalendarRow
+    {
+        public required string CarId { get; init; }
+        public required string Id { get; init; }
+        public DateTime Start { get; init; }
+        public DateTime End { get; init; }
+        public required string Status { get; init; }
+        public string? Customer { get; init; }
+    }
+}
