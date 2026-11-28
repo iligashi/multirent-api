@@ -13,12 +13,7 @@ namespace NexoraRent.Infrastructure.Reservations;
 /// </summary>
 public sealed class ReservationRepository(MySqlConnectionFactory connections, TimeProvider time) : IReservationRepository
 {
-    private const string Columns = """
-        r.id, r.reservation_no, r.user_id, r.car_id, r.pickup_location, r.dropoff_location,
-        r.pickup_date, r.dropoff_date, r.status, r.total_days, r.daily_rate, r.extras_total,
-        r.discount, r.total_price, r.guest_name, r.guest_email, r.guest_phone, r.notes,
-        r.admin_notes, r.created_at, r.updated_at, r.loyalty_points_earned, r.loyalty_points_redeemed
-        """;
+    private const string Columns = ReservationSql.Columns;
 
     private const string WithCar = """
         c.brand, c.model, c.slug,

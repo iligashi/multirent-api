@@ -107,3 +107,7 @@ INSERT INTO delivery_assignments (id, reservation_id, driver_id, type, status, d
 INSERT INTO driver_locations (id, driver_id, assignment_id, lat, lng, speed, heading, recorded_at) VALUES
   ('dddddddd-0000-4000-8000-000000000511', 'dddddddd-0000-4000-8000-000000000003', 'dddddddd-0000-4000-8000-000000000501', 42.6500000, 21.1500000, 40.00, 90.00, '2025-03-20 08:10:00'),
   ('dddddddd-0000-4000-8000-000000000512', 'dddddddd-0000-4000-8000-000000000003', 'dddddddd-0000-4000-8000-000000000501', 42.6600000, 21.1600000, NULL, NULL, '2025-03-20 08:11:00');
+
+-- A contact message for the /admin/messages parity tests, older than any real one.
+INSERT INTO contact_messages (id, name, email, phone, subject, message, is_read, created_at) VALUES
+  ('dddddddd-0000-4000-8000-000000000601', 'Parity Sender', 'parity-sender@example.test', NULL, 'Parity subject', 'Parity message', false, '2020-01-01 09:00:00');

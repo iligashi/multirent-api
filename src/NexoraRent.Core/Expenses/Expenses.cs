@@ -95,7 +95,7 @@ public static class ExpenseRequest
 
     private const int MaxIdLength = 36;
     private const int MaxVendorLength = 200;
-    private const int MaxDescriptionLength = 65_535;
+    private const int MaxDescriptionLength = BodyReader.TextColumnBytes;
 
     public static (NewCarExpense? Expense, string? Error) ReadNew(JsonElement body)
     {

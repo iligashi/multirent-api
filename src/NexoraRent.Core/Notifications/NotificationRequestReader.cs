@@ -11,7 +11,7 @@ public static class NotificationRequestReader
     private const int MaxTypeLength = 50;
     private const int MaxRecipientLength = 255;
     private const int MaxIdLength = 36;
-    private const int MaxTemplateLength = 65_535;
+    private const int MaxTemplateLength = BodyReader.TextColumnBytes;
 
     public static (NotificationTemplateChanges? Changes, string? Error) ReadTemplateChanges(JsonElement body)
     {

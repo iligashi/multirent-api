@@ -10,6 +10,9 @@ internal static class RateLimiting
     /// <summary>Same as the Express authLimiter: 20 sign-in or sign-up attempts per IP every 15 minutes.</summary>
     public const string AuthPolicy = "auth";
 
+    /// <summary>Same as the Express contactLimiter: 5 messages per IP every hour.</summary>
+    public const string ContactPolicy = "contact";
+
     /// <summary>
     /// Same global budget as Express: 1000 requests per client IP every 15 minutes.
     /// Process-local for now; a shared store is needed once there is more than one instance.
@@ -18,6 +21,7 @@ internal static class RateLimiting
     {
         var reservationsLimit = configuration.GetValue("RateLimits:ReservationsPerWindow", 20);
         var authLimit = configuration.GetValue("RateLimits:AuthPerWindow", 20);
+        var contactLimit = configuration.GetValue("RateLimits:ContactPerWindow", 5);
 
         services.AddRateLimiter(options =>
         {
@@ -38,18 +42,22 @@ internal static class RateLimiting
 
             options.AddPolicy(ReservationsPolicy, context => PerIpEvery15Minutes(context, reservationsLimit));
             options.AddPolicy(AuthPolicy, context => PerIpEvery15Minutes(context, authLimit));
+            options.AddPolicy(ContactPolicy, context => PerIp(context, contactLimit, TimeSpan.FromHours(1)));
         });
 
         return services;
     }
 
     private static RateLimitPartition<string> PerIpEvery15Minutes(HttpContext context, int limit) =>
+        PerIp(context, limit, TimeSpan.FromMinutes(15));
+
+    private static RateLimitPartition<string> PerIp(HttpContext context, int limit, TimeSpan window) =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limit,
-                Window = TimeSpan.FromMinutes(15),
+                Window = window,
                 QueueLimit = 0,
             });
 }

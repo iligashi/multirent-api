@@ -18,7 +18,7 @@ public static class LoyaltyRequest
 
     private const int MaxNameLength = 200;
     private const int MaxDescriptionLength = 255;
-    private const int MaxRewardDescriptionLength = 65_535;
+    private const int MaxRewardDescriptionLength = BodyReader.TextColumnBytes;
     private const decimal MaxRewardValue = 99_999_999.99m;
 
     public static (PointsAdjustment? Adjustment, string? Error) ReadAdjustment(JsonElement body)

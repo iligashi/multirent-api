@@ -37,8 +37,8 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 4 | `/reservations` (create, mine, get, cancel), `POST /reviews` | ✅ done | Same per-car `GET_LOCK` and row locks as Express, so both can take bookings at once |
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
-| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | 🚧 in progress (`/admin/pricing`, `/admin/loyalty`, `/admin/notifications`, `/admin/expenses`, `/admin/maintenance`, `/admin/deliveries` done) | Self-contained groups on their own tables |
-| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices) and `/upload` | ⏳ | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
+| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | ✅ done | Self-contained groups on their own tables |
+| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | 🚧 in progress (dashboard, revenue, customers, messages, settings, `/contact` done) | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
 | 7 | Retire Express | ⏳ | Move schema migrations into this repo |
 
 ## Rules while both run
@@ -136,3 +136,11 @@ sends 18, so restart Express before running it twice in a row.
 | `POST /admin/deliveries/:id/location` | Reads the delivery's driver, then inserts | One `INSERT … SELECT`, so the position is filed under the driver the delivery has at that moment | No gap between the read and the write |
 | Order of deliveries made in the same second, drivers with the same first name, reservations with the same pickup, and positions sent in the same second | Left to MySQL | Broken by id | Stable lists |
 | `/admin/deliveries` `page`/`limit` | `Number()`, unbounded; a non-number makes the query fail | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
+| `GET /admin/customers/:id` for a staff, manager or owner account | Returned like a customer | 404 "Customer not found" | The customer pages only show customers |
+| `PUT /admin/messages/:id/read` for a message that does not exist | 200 "Marked as read" | 404 "Message not found" | Same rule as the other admin writes |
+| `PUT /admin/settings` | One `INSERT` per key, so a failing key leaves the earlier ones saved; a key over 100 characters is a 500 | One transaction; keys must be 1 to 100 characters, at most 100 settings per request and 65,535 characters of JSON per value (400) | All or nothing, and a bad key is the client's error |
+| `POST /contact` with a `phone` over 30, `subject` over 300 or `email` over 255 characters | zod accepts it and MySQL rejects it (500) | 400 "Validation failed" with a "Too big" issue for the field | The column limits are checked up front |
+| Order of customers who signed up in the same second, messages sent in the same second, revenue categories and top cars with the same revenue, and the dashboard's status groups | Left to MySQL | Broken by id (category, status) | Stable lists |
+| `/admin/customers` `page`/`limit` | `Number()`, unbounded; a non-number makes the query fail | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
+| `GET /admin/dashboard` and `GET /admin/revenue` | Six and three queries | One round trip each (`QueryMultiple`) | Fewer round trips; same figures |
+| Text over 65,535 bytes for a `TEXT` column (notes, descriptions, templates, the contact message), e.g. multibyte text under 65,535 characters | MySQL rejects it (500) | 400; `TEXT` fields are measured in UTF-8 bytes (`BodyReader.TextColumnBytes`) | The column holds bytes, not characters |

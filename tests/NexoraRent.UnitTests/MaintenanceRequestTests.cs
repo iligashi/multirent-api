@@ -100,5 +100,15 @@ public class MaintenanceRequestTests
         Assert.StartsWith("cost must be a number", MaintenanceRequest.ReadCompletion(Parse("""{"cost":"free"}""")).Error, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Text_columns_are_measured_in_bytes()
+    {
+        var emoji = string.Concat(Enumerable.Repeat(char.ConvertFromUtf32(0x1F697), 20_000));
+        var (record, error) = MaintenanceRequest.ReadNewRecord(Parse($$"""{"car_id":"c1","maintenance_type_id":"t1","scheduled_date":"2026-12-01","notes":"{{emoji}}"}"""));
+
+        Assert.Null(record);
+        Assert.Equal("notes must be text of at most 65535 bytes", error);
+    }
+
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 }

@@ -108,7 +108,7 @@ public static class MaintenanceRequest
     private const int MaxNameLength = 100;
     private const int MaxIdLength = 36;
     private const int MaxVendorLength = 200;
-    private const int MaxTextLength = 65_535;
+    private const int MaxTextLength = BodyReader.TextColumnBytes;
 
     public static (NewMaintenanceType? Type, string? Error) ReadNewType(JsonElement body)
     {

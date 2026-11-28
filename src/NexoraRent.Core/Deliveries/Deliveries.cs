@@ -106,7 +106,7 @@ public static class DeliveryRequest
     public const string LocationRequiredMessage = "lat and lng required";
 
     private const int MaxIdLength = 36;
-    private const int MaxTextLength = 65_535;
+    private const int MaxTextLength = BodyReader.TextColumnBytes;
 
     // DECIMAL(6,2) and DECIMAL(5,2) hold up to 9999.99 and 999.99; a heading is a compass bearing.
     private const decimal MaxSpeed = 9_999.99m;

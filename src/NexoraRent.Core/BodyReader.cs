@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace NexoraRent.Core;
@@ -16,6 +17,12 @@ public sealed class BodyReader(JsonElement body)
 {
     /// <summary>The largest value a <c>DECIMAL(10,2)</c> column holds.</summary>
     public const decimal MaxMoney = 99_999_999.99m;
+
+    /// <summary>
+    /// What a MySQL <c>TEXT</c> column holds: 65,535 bytes, not characters. Text read with this
+    /// limit is measured in UTF-8 bytes, so multibyte text cannot overflow the column.
+    /// </summary>
+    public const int TextColumnBytes = 65_535;
 
     private const string MaxMoneyText = "99999999.99";
 
@@ -36,9 +43,9 @@ public sealed class BodyReader(JsonElement body)
 
     /// <summary>Text that is not blank and at most <paramref name="maxLength"/> characters.</summary>
     public string? RequiredText(string key, int maxLength) =>
-        Value(key) is { ValueKind: JsonValueKind.String } value && value.GetString()!.Trim().Length > 0 && value.GetString()!.Length <= maxLength
+        Value(key) is { ValueKind: JsonValueKind.String } value && value.GetString()!.Trim().Length > 0 && Fits(value.GetString()!, maxLength)
             ? value.GetString()
-            : Fail<string>($"{key} must be text of 1 to {maxLength} characters");
+            : Fail<string>($"{key} must be text of 1 to {Limit(maxLength)}");
 
     /// <summary><c>x || null</c> for a text column: missing, null, false or empty is NULL.</summary>
     public string? OptionalText(string key, int maxLength)
@@ -49,9 +56,9 @@ public sealed class BodyReader(JsonElement body)
             return null;
         }
 
-        return value!.Value.ValueKind == JsonValueKind.String && value.Value.GetString()!.Length <= maxLength
+        return value!.Value.ValueKind == JsonValueKind.String && Fits(value.Value.GetString()!, maxLength)
             ? value.Value.GetString()
-            : Fail<string>($"{key} must be text of at most {maxLength} characters");
+            : Fail<string>($"{key} must be text of at most {Limit(maxLength)}");
     }
 
     /// <summary>A value stored as sent: null clears the column, any text (empty too) is kept.</summary>
@@ -63,9 +70,9 @@ public sealed class BodyReader(JsonElement body)
             return null;
         }
 
-        return value.Value.ValueKind == JsonValueKind.String && value.Value.GetString()!.Length <= maxLength
+        return value.Value.ValueKind == JsonValueKind.String && Fits(value.Value.GetString()!, maxLength)
             ? value.Value.GetString()
-            : Fail<string>($"{key} must be text of at most {maxLength} characters");
+            : Fail<string>($"{key} must be text of at most {Limit(maxLength)}");
     }
 
     /// <summary>One of the values of an <c>ENUM</c> column.</summary>
@@ -179,6 +186,13 @@ public sealed class BodyReader(JsonElement body)
             ? Math.Round(value, 2, MidpointRounding.AwayFromZero)
             : Fail<decimal?>($"{key} must be a number from 0 to {MaxMoneyText}");
     }
+
+    /// <summary>Whether the text fits: in characters for a <c>VARCHAR</c>, in UTF-8 bytes for a <c>TEXT</c> column.</summary>
+    private static bool Fits(string text, int maxLength) =>
+        text.Length <= maxLength && (maxLength != TextColumnBytes || Encoding.UTF8.GetByteCount(text) <= TextColumnBytes);
+
+    private static string Limit(int maxLength) =>
+        maxLength == TextColumnBytes ? $"{TextColumnBytes} bytes" : $"{maxLength} characters";
 
     /// <summary>Records <paramref name="message"/> unless an earlier field already failed.</summary>
     public T? Fail<T>(string message)
