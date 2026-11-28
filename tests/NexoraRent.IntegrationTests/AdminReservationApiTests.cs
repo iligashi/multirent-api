@@ -108,7 +108,10 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         var summary = await db.QueryFirstAsync<string>(
             "SELECT change_summary FROM admin_audit_log WHERE target_id = @id AND method = 'PUT' AND status_code = 200 ORDER BY id LIMIT 1", new { id });
-        Assert.Equal("""{"status":{"from":"pending","to":"active"}}""", summary);
+        // A JSON column: MySQL 8 stores the keys in its own order, so compare values.
+        using var change = JsonDocument.Parse(summary);
+        var status = change.RootElement.GetProperty("status");
+        Assert.Equal(("pending", "active"), (status.GetProperty("from").GetString(), status.GetProperty("to").GetString()));
         Assert.Equal(2, await db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM notification_log WHERE reservation_id = @id AND recipient = @phone AND type = 'status_change'", new { id, phone }));
     }
