@@ -38,7 +38,7 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
 | 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | ✅ done | Self-contained groups on their own tables |
-| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | 🚧 in progress (dashboard, revenue, customers, messages, settings, reservations, invoices, `/contact`, cars and images by URL done; image uploads, blog, `/upload` left) | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
+| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | 🚧 in progress (dashboard, revenue, customers, messages, settings, reservations, invoices, `/contact`, cars and images by URL, blog done; image uploads and `/upload` left) | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
 | 7 | Retire Express | ⏳ | Move schema migrations into this repo |
 
 ## Rules while both run
@@ -158,3 +158,5 @@ sends 18, so restart Express before running it twice in a row.
 | `features` in the `POST`/`PUT /admin/cars` answer | The stored JSON text on MariaDB (an array on MySQL 8) | Always a list, as `GET` returns it | One shape for the client |
 | `POST /admin/cars/:id/images/url` | Any truthy `url` (`javascript:` too); an unknown car is a 500 (foreign key); the count and insert are separate queries | `http(s)://` or a path starting with `/`; an unknown car is 404; one transaction with the car row locked | The URL ends up in an `img src`; two images added at once get distinct sort orders |
 | Order of a car's images with the same `sort_order` | Left to MySQL | Broken by `created_at`, then id | Stable galleries |
+| `POST`/`PUT /admin/blog` bodies | Not checked: no title is a 500 (`title.toLowerCase`), no content a 500 from MySQL, an empty title is stored | Checked: title 1–300 characters, content up to a `TEXT`, excerpt up to 500, `is_published` true or false, `cover_image` `http(s)://` or a path starting with `/`. 400 with the field | The cover ends up in an `img src` |
+| A blog title with no `a-z` or digit (`"¿!"`), or one whose slug is taken | The empty slug is stored once, then every such post is a 500; a taken slug is a 500 | 400 for no slug; 409 for a taken one | A post needs a URL |

@@ -78,6 +78,7 @@ v1.MapAdminNotificationEndpoints();
 v1.MapAdminExpenseEndpoints();
 v1.MapAdminMaintenanceEndpoints();
 v1.MapAdminCarEndpoints();
+v1.MapAdminBlogEndpoints();
 v1.MapAdminDeliveryEndpoints();
 v1.MapAdminReservationEndpoints();
 v1.MapAdminOverviewEndpoints();
