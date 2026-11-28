@@ -140,12 +140,13 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
                 "UPDATE car_images SET is_primary = false WHERE car_id = @carId", new { carId }, transaction, cancellationToken: cancellationToken));
         }
 
-        var count = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM car_images WHERE car_id = @carId", new { carId }, transaction, cancellationToken: cancellationToken));
+        // After the last image: Express uses the count, which repeats an order once an image is deleted.
+        var last = await connection.ExecuteScalarAsync<int?>(new CommandDefinition(
+            "SELECT MAX(sort_order) FROM car_images WHERE car_id = @carId", new { carId }, transaction, cancellationToken: cancellationToken));
 
         await connection.ExecuteAsync(new CommandDefinition(
-            "INSERT INTO car_images (id, car_id, url, alt_text, is_primary, sort_order) VALUES (@id, @carId, @Url, @AltText, @isPrimary, @count)",
-            new { id, carId, image.Url, image.AltText, isPrimary = image.IsPrimary || count == 0, count },
+            "INSERT INTO car_images (id, car_id, url, alt_text, is_primary, sort_order) VALUES (@id, @carId, @Url, @AltText, @isPrimary, @sortOrder)",
+            new { id, carId, image.Url, image.AltText, isPrimary = image.IsPrimary || last is null, sortOrder = last + 1 ?? 0 },
             transaction,
             cancellationToken: cancellationToken));
 
