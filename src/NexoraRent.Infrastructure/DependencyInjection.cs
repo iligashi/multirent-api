@@ -7,6 +7,7 @@ using NexoraRent.Core.Catalog;
 using NexoraRent.Infrastructure.Blog;
 using NexoraRent.Infrastructure.Catalog;
 using NexoraRent.Core.Reservations;
+using NexoraRent.Core.Deliveries;
 using NexoraRent.Core.Expenses;
 using NexoraRent.Core.Loyalty;
 using NexoraRent.Core.Maintenance;
@@ -17,6 +18,7 @@ using NexoraRent.Core.Users;
 using NexoraRent.Infrastructure.Cars;
 using NexoraRent.Infrastructure.Data;
 using NexoraRent.Infrastructure.Reservations;
+using NexoraRent.Infrastructure.Deliveries;
 using NexoraRent.Infrastructure.Expenses;
 using NexoraRent.Infrastructure.Loyalty;
 using NexoraRent.Infrastructure.Maintenance;
@@ -56,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationSender, NotificationSender>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<IMaintenanceRepository, MaintenanceRepository>();
+        services.AddScoped<IDeliveryRepository, DeliveryRepository>();
         services.TryAddSingleton(TimeProvider.System);
         return services;
     }

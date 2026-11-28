@@ -98,3 +98,12 @@ FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
 INSERT INTO maintenance_records (id, car_id, maintenance_type_id, status, scheduled_date, completed_date, cost)
 SELECT 'dddddddd-0000-4000-8000-000000000413', id, 'dddddddd-0000-4000-8000-000000000401', 'completed', '2026-06-01', '2026-06-02', 75.00
 FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+
+-- Deliveries for the /admin/deliveries parity tests: the parity staff user drives reservation E3.
+-- One is assigned with two positions a minute apart, one is completed.
+INSERT INTO delivery_assignments (id, reservation_id, driver_id, type, status, destination_lat, destination_lng, destination_address, notes, created_at) VALUES
+  ('dddddddd-0000-4000-8000-000000000501', 'dddddddd-0000-4000-8000-0000000000e3', 'dddddddd-0000-4000-8000-000000000003', 'delivery', 'assigned', 42.6629000, 21.1655000, 'Parity Street 1', 'Parity assigned', '2025-03-20 08:00:00'),
+  ('dddddddd-0000-4000-8000-000000000502', 'dddddddd-0000-4000-8000-0000000000e3', 'dddddddd-0000-4000-8000-000000000003', 'return_pickup', 'completed', NULL, NULL, NULL, 'Parity completed', '2025-03-21 08:00:00');
+INSERT INTO driver_locations (id, driver_id, assignment_id, lat, lng, speed, heading, recorded_at) VALUES
+  ('dddddddd-0000-4000-8000-000000000511', 'dddddddd-0000-4000-8000-000000000003', 'dddddddd-0000-4000-8000-000000000501', 42.6500000, 21.1500000, 40.00, 90.00, '2025-03-20 08:10:00'),
+  ('dddddddd-0000-4000-8000-000000000512', 'dddddddd-0000-4000-8000-000000000003', 'dddddddd-0000-4000-8000-000000000501', 42.6600000, 21.1600000, NULL, NULL, '2025-03-20 08:11:00');

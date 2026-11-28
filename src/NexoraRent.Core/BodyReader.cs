@@ -99,6 +99,22 @@ public sealed class BodyReader(JsonElement body)
             : Fail<decimal>($"{key} must be a number other than 0, from -{MaxMoneyText} to {MaxMoneyText}");
     }
 
+    /// <summary>
+    /// A number from <paramref name="min"/> to <paramref name="max"/>, rounded to
+    /// <paramref name="scale"/> decimals like a <c>DECIMAL(n,scale)</c> column. A numeric string is accepted too.
+    /// </summary>
+    public decimal DecimalInRange(string key, decimal min, decimal max, int scale)
+    {
+        var number = DecimalValue(key);
+        return number is { } value && value >= min && value <= max
+            ? Math.Round(value, scale, MidpointRounding.AwayFromZero)
+            : Fail<decimal>($"{key} must be a number from {min.ToString(CultureInfo.InvariantCulture)} to {max.ToString(CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary><c>x || null</c> for a decimal column: missing, null, 0 or empty is NULL, anything else must be in range.</summary>
+    public decimal? OptionalDecimalInRange(string key, decimal min, decimal max, int scale) =>
+        IsTruthy(key) ? DecimalInRange(key, min, max, scale) : null;
+
     /// <summary>A whole number from <paramref name="min"/> to <paramref name="max"/>; an integer string is accepted too.</summary>
     public int WholeNumber(string key, int min = int.MinValue, int max = int.MaxValue)
     {
