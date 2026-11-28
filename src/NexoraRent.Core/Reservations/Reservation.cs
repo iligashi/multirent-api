@@ -77,6 +77,12 @@ public sealed record NewReservation
     public string? GuestPhone { get; init; }
     public string? Notes { get; init; }
     public IReadOnlyList<ExtraSelection> Extras { get; init; } = [];
+
+    /// <summary>Customers always book <c>pending</c>; staff may book <c>confirmed</c> or <c>active</c> too.</summary>
+    public string Status { get; init; } = "pending";
+
+    /// <summary>Only staff bookings carry notes for staff.</summary>
+    public string? AdminNotes { get; init; }
 }
 
 public sealed record ExtraSelection(string ExtraId, int Quantity);

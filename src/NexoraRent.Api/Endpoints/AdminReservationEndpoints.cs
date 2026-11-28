@@ -1,0 +1,173 @@
+using NexoraRent.Api.Auth;
+using NexoraRent.Api.Http;
+using NexoraRent.Core;
+using NexoraRent.Core.Notifications;
+using NexoraRent.Core.Reservations;
+
+namespace NexoraRent.Api.Endpoints;
+
+/// <summary>
+/// The reservation routes of <c>server/src/routes/admin.routes.js</c>, open to staff, managers and
+/// owners as in Express. The invoice PDF stays on Express for now.
+/// </summary>
+internal static partial class AdminReservationEndpoints
+{
+    private const int DefaultLimit = 20;
+
+    public static RouteGroupBuilder MapAdminReservationEndpoints(this RouteGroupBuilder api)
+    {
+        var reservations = api.MapGroup("/admin/reservations").WithTags("Admin: reservations").RequireAdmin();
+
+        reservations.MapGet("/", ListAsync).WithName("AdminListReservations");
+        reservations.MapGet("/calendar", async (IAdminReservationRepository repository, CancellationToken cancellationToken) =>
+                Results.Ok(new { calendar = await repository.CalendarAsync(cancellationToken) }))
+            .WithName("AdminReservationCalendar");
+        reservations.MapPost("/", CreateAsync).WithName("AdminCreateReservation");
+        reservations.MapPut("/{id}/status", UpdateStatusAsync).WithName("AdminUpdateReservationStatus");
+        reservations.MapPut("/{id}/extend", ExtendAsync).WithName("AdminExtendReservation");
+
+        return api;
+    }
+
+    private static async Task<IResult> ListAsync(
+        string? status, string? car_id, string? search, string? page, string? limit, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    {
+        // Express skips empty filters and the status "all".
+        var filter = new AdminReservationFilter(
+            string.IsNullOrEmpty(status) || status == "all" ? null : status,
+            string.IsNullOrEmpty(car_id) ? null : car_id,
+            string.IsNullOrEmpty(search) ? null : search);
+        var paging = Paging.FromRaw(page, limit, DefaultLimit);
+        var result = await repository.ListAsync(filter, paging, cancellationToken);
+        return Results.Ok(new { reservations = result.Reservations, total = result.Total, page = paging.Page });
+    }
+
+    private static async Task<IResult> CreateAsync(
+        HttpContext context, IReservationRepository reservations, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (request, issues) = ReservationRequest.ReadAdmin(body);
+        if (request is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        try
+        {
+            // Staff book for a customer as a guest booking: the customer's details, no account.
+            var created = await reservations.CreateAsync(request, userId: null, cancellationToken);
+            var reservation = await repository.GetCreatedAsync(created.Id, cancellationToken);
+            return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
+        }
+        catch (ReservationException exception)
+        {
+            return ErrorHandling.Error(ReservationEndpoints.StatusCode(exception.Failure), exception.Message);
+        }
+    }
+
+    private static async Task<IResult> UpdateStatusAsync(
+        string id,
+        HttpContext context,
+        IAdminReservationRepository repository,
+        INotificationSender notifications,
+        ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        // Express checks the status before it looks for the reservation.
+        if (AdminReservationRequest.ReadStatus(body) is not { } status)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, AdminReservationRequest.InvalidStatusMessage);
+        }
+
+        var (adminNotes, notesError) = AdminReservationRequest.ReadAdminNotes(body);
+        if (notesError is not null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, notesError);
+        }
+
+        StatusChange change;
+        try
+        {
+            change = await repository.UpdateStatusAsync(id, status, adminNotes, cancellationToken);
+        }
+        catch (ReservationException exception)
+        {
+            return ErrorHandling.Error(ReservationEndpoints.StatusCode(exception.Failure), exception.Message);
+        }
+
+        context.Items[AdminAuditMiddleware.ChangeSummaryItem] = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["status"] = new { from = change.From, to = change.To },
+        };
+
+        var reservation = change.Reservation;
+        if (!string.IsNullOrEmpty(reservation.CustomerPhone))
+        {
+            await NotifyAsync(notifications, loggers.CreateLogger(typeof(AdminReservationEndpoints)), reservation, status, cancellationToken);
+        }
+
+        return Results.Ok(new { reservation });
+    }
+
+    /// <summary>Logs the WhatsApp message for the change. As in Express, a failure here does not fail the change.</summary>
+    private static async Task NotifyAsync(
+        INotificationSender notifications, ILogger logger, ReservationWithCustomer reservation, string status, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (status == "confirmed")
+            {
+                await notifications.SendAsync("booking_confirmation", reservation.CustomerPhone!, reservation.Id, reservation.UserId, null, cancellationToken);
+            }
+            else
+            {
+                await notifications.SendAsync(
+                    "status_change", reservation.CustomerPhone!, reservation.Id, reservation.UserId,
+                    new Dictionary<string, string?>(StringComparer.Ordinal) { ["status"] = status }, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogNotificationFailed(logger, exception, reservation.Id, status);
+        }
+    }
+
+    private static async Task<IResult> ExtendAsync(string id, HttpContext context, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        if (AdminReservationRequest.ReadExtraDays(body) is not { } days)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, AdminReservationRequest.InvalidDaysMessage);
+        }
+
+        try
+        {
+            var (reservation, changes) = await repository.ExtendAsync(id, days, cancellationToken);
+            context.Items[AdminAuditMiddleware.ChangeSummaryItem] = changes;
+            return Results.Ok(new { reservation });
+        }
+        catch (ReservationException exception)
+        {
+            return ErrorHandling.Error(ReservationEndpoints.StatusCode(exception.Failure), exception.Message);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Status notification failed for reservation {ReservationId} ({Status})")]
+    private static partial void LogNotificationFailed(ILogger logger, Exception exception, string reservationId, string status);
+}
