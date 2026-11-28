@@ -1,0 +1,116 @@
+using NexoraRent.Api.Auth;
+using NexoraRent.Api.Http;
+using NexoraRent.Core;
+using NexoraRent.Core.Deliveries;
+
+namespace NexoraRent.Api.Endpoints;
+
+/// <summary>
+/// Ported from <c>server/src/routes/admin.delivery.routes.js</c>. Like Express, every route,
+/// writes included, is open to staff, managers and owners.
+/// </summary>
+internal static class AdminDeliveryEndpoints
+{
+    private const int DefaultLimit = 20;
+    private const int LocationHistoryLimit = 100;
+    private const string DeliveryNotFound = "Delivery not found";
+
+    public static RouteGroupBuilder MapAdminDeliveryEndpoints(this RouteGroupBuilder api)
+    {
+        var deliveries = api.MapGroup("/admin/deliveries").WithTags("Admin: deliveries").RequireAdmin();
+
+        deliveries.MapGet("/", ListAsync).WithName("AdminListDeliveries");
+        deliveries.MapGet("/drivers", ListDriversAsync).WithName("AdminListDeliveryDrivers");
+        deliveries.MapGet("/reservations", ListReservationsAsync).WithName("AdminListDeliveryReservations");
+        deliveries.MapPost("/", CreateAsync).WithName("AdminCreateDelivery");
+        deliveries.MapPut("/{id}/status", UpdateStatusAsync).WithName("AdminUpdateDeliveryStatus");
+        deliveries.MapPost("/{id}/location", AddLocationAsync).WithName("AdminAddDeliveryLocation");
+        deliveries.MapGet("/{id}/locations", ListLocationsAsync).WithName("AdminListDeliveryLocations");
+        deliveries.MapGet("/{id}/location/latest", LatestLocationAsync).WithName("AdminLatestDeliveryLocation");
+
+        return api;
+    }
+
+    private static async Task<IResult> ListAsync(string? status, string? page, string? limit, IDeliveryRepository repository, CancellationToken cancellationToken)
+    {
+        var paging = Paging.FromRaw(page, limit, DefaultLimit);
+        var result = await repository.ListAsync(string.IsNullOrEmpty(status) ? null : status, paging, cancellationToken);
+        return Results.Ok(new { deliveries = result.Deliveries, total = result.Total });
+    }
+
+    private static async Task<IResult> ListDriversAsync(IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { drivers = await repository.ListDriversAsync(cancellationToken) });
+
+    private static async Task<IResult> ListReservationsAsync(IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { reservations = await repository.ListReservationsAsync(cancellationToken) });
+
+    private static async Task<IResult> CreateAsync(HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (delivery, error) = DeliveryRequest.ReadNew(body);
+        if (delivery is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        var result = await repository.CreateAsync(delivery, cancellationToken);
+        return result.Status switch
+        {
+            DeliveryWriteStatus.ReservationNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, "Reservation not found"),
+            DeliveryWriteStatus.DriverNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, "Driver not found"),
+            _ => Results.Json(new { delivery = result.Delivery }, statusCode: StatusCodes.Status201Created),
+        };
+    }
+
+    private static async Task<IResult> UpdateStatusAsync(string id, HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        // Express checks the status before it looks for the delivery.
+        if (DeliveryRequest.ReadStatus(body) is not { } status)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, DeliveryRequest.InvalidStatusMessage);
+        }
+
+        return await repository.UpdateStatusAsync(id, status, cancellationToken) is { } delivery
+            ? Results.Ok(new { delivery })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, DeliveryNotFound);
+    }
+
+    private static async Task<IResult> AddLocationAsync(string id, HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (location, error) = DeliveryRequest.ReadLocation(body);
+        if (location is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        return await repository.AddLocationAsync(id, location, cancellationToken)
+            ? Results.Ok(new { success = true })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, DeliveryNotFound);
+    }
+
+    private static async Task<IResult> ListLocationsAsync(string id, IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { locations = await repository.ListLocationsAsync(id, LocationHistoryLimit, cancellationToken) });
+
+    private static async Task<IResult> LatestLocationAsync(string id, IDeliveryRepository repository, CancellationToken cancellationToken)
+    {
+        var latest = await repository.ListLocationsAsync(id, 1, cancellationToken);
+        return Results.Ok(new { location = latest.Count > 0 ? latest[0] : null });
+    }
+}

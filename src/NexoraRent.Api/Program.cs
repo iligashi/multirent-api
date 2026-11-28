@@ -77,6 +77,7 @@ v1.MapAdminLoyaltyEndpoints();
 v1.MapAdminNotificationEndpoints();
 v1.MapAdminExpenseEndpoints();
 v1.MapAdminMaintenanceEndpoints();
+v1.MapAdminDeliveryEndpoints();
 
 app.MapFallback(() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Route not found"));
 

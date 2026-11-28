@@ -256,6 +256,44 @@ CREATE TABLE maintenance_records (
   FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE delivery_assignments (
+  id CHAR(36) PRIMARY KEY,
+  reservation_id CHAR(36) NOT NULL,
+  driver_id CHAR(36) NOT NULL,
+  type ENUM('delivery','return_pickup') NOT NULL,
+  status ENUM('assigned','en_route','arrived','completed','cancelled') DEFAULT 'assigned',
+  pickup_lat DECIMAL(10,7),
+  pickup_lng DECIMAL(10,7),
+  destination_lat DECIMAL(10,7),
+  destination_lng DECIMAL(10,7),
+  destination_address TEXT,
+  started_at TIMESTAMP NULL,
+  completed_at TIMESTAMP NULL,
+  estimated_arrival TIMESTAMP NULL,
+  notes TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_delivery_reservation (reservation_id),
+  INDEX idx_delivery_driver (driver_id),
+  INDEX idx_delivery_status (status),
+  FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE CASCADE,
+  FOREIGN KEY (driver_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE driver_locations (
+  id CHAR(36) PRIMARY KEY,
+  driver_id CHAR(36) NOT NULL,
+  assignment_id CHAR(36) NOT NULL,
+  lat DECIMAL(10,7) NOT NULL,
+  lng DECIMAL(10,7) NOT NULL,
+  speed DECIMAL(6,2),
+  heading DECIMAL(5,2),
+  recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_driver_loc_assignment (assignment_id),
+  INDEX idx_driver_loc_time (recorded_at),
+  FOREIGN KEY (driver_id) REFERENCES users(id),
+  FOREIGN KEY (assignment_id) REFERENCES delivery_assignments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE reviews (
   id CHAR(36) PRIMARY KEY,
   user_id CHAR(36) NOT NULL,

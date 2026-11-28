@@ -37,7 +37,7 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 4 | `/reservations` (create, mine, get, cancel), `POST /reviews` | ✅ done | Same per-car `GET_LOCK` and row locks as Express, so both can take bookings at once |
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
-| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | 🚧 in progress (`/admin/pricing`, `/admin/loyalty`, `/admin/notifications`, `/admin/expenses`, `/admin/maintenance` done) | Self-contained groups on their own tables |
+| 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | 🚧 in progress (`/admin/pricing`, `/admin/loyalty`, `/admin/notifications`, `/admin/expenses`, `/admin/maintenance`, `/admin/deliveries` done) | Self-contained groups on their own tables |
 | 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices) and `/upload` | ⏳ | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
 | 7 | Retire Express | ⏳ | Move schema migrations into this repo |
 
@@ -129,3 +129,10 @@ sends 18, so restart Express before running it twice in a row.
 | `cost`, `mileage_at_service`, `interval_days`, `interval_km` sent as `null` on a `PUT` | Stored as null | Same; negative values are refused | Clears the value on purpose |
 | Order of maintenance types with the same name, and of records on the same date (lists and alerts) | Left to MySQL | Broken by id | Stable pages |
 | `/admin/maintenance/records` and `/car/:carId` `page`/`limit` | `parseInt`, unbounded | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
+| `GET /admin/deliveries/reservations` | Always 500: it selects `r.return_date`, which `reservations` does not have | 200; `return_date` is the booking's `dropoff_date` | The route works |
+| `POST /admin/deliveries` with a `driver_id` of a customer | Assigned (any user id is taken) | 400 "Driver not found"; only the users `GET /drivers` lists (staff, driver, manager, owner) can be given a delivery | A customer cannot be a driver |
+| `POST /admin/deliveries` with an unknown `reservation_id` or `driver_id`, a bad `type`, or coordinates that are not numbers or out of range | MySQL rejects the row (500 with the SQL error) | 400 ("Reservation not found" / "Driver not found" for the references) | A bad body is the client's error |
+| `POST /admin/deliveries/:id/location` with `lat`/`lng` out of range, a negative `speed`, or a `heading` above 360 | Stored if MySQL takes it, else 500 | 400 | A position must be on the map |
+| `POST /admin/deliveries/:id/location` | Reads the delivery's driver, then inserts | One `INSERT … SELECT`, so the position is filed under the driver the delivery has at that moment | No gap between the read and the write |
+| Order of deliveries made in the same second, drivers with the same first name, reservations with the same pickup, and positions sent in the same second | Left to MySQL | Broken by id | Stable lists |
+| `/admin/deliveries` `page`/`limit` | `Number()`, unbounded; a non-number makes the query fail | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
