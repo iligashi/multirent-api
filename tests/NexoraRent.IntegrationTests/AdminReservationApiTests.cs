@@ -11,6 +11,7 @@ namespace NexoraRent.IntegrationTests;
 /// The reservation routes of <c>/admin</c>. Every test books its own dates in 2032, so tests that
 /// run at the same time never hold the same car on the same days.
 /// </summary>
+[Collection(FleetTests.Name)] // the calendar lists every car
 public class AdminReservationApiTests(ApiFixture api)
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;

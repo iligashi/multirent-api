@@ -197,6 +197,10 @@ public class AdminCarApiTests(ApiFixture api)
             var again = await SendAsync(HttpMethod.Delete, $"/api/v1/admin/cars/{id}/images/{imageId}", Owner);
             Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
             Assert.Equal("Image not found", await ErrorAsync(again));
+
+            // Two images are left (orders 1 and 2): the next goes after them, not at the count.
+            var d = (await ReadAsync(await SendAsync(HttpMethod.Post, $"/api/v1/admin/cars/{id}/images/url", Owner, """{"url":"/uploads/d.webp"}"""))).GetProperty("image");
+            Assert.Equal((3, false), (d.GetProperty("sort_order").GetInt32(), d.GetProperty("is_primary").GetBoolean()));
         }
         finally
         {
