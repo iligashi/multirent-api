@@ -40,16 +40,15 @@ public class AdminDeliveryParityTests
             $"{Deliveries}?limit=1&page=2",
             $"{Deliveries}?status=no-such-status",
             $"{Deliveries}/drivers",
-            $"{Deliveries}/reservations",
             $"{Deliveries}/{AssignedId}/locations",
             $"{Deliveries}/{AssignedId}/location/latest",
             $"{Deliveries}/{Guid.NewGuid()}/locations",
             $"{Deliveries}/{Guid.NewGuid()}/location/latest",
         })
         {
-            // Express leaves the order of equal first names and pickup dates to MySQL; .NET breaks ties by id.
-            var unordered = path.EndsWith("/drivers", StringComparison.Ordinal) || path.EndsWith("/reservations", StringComparison.Ordinal);
-            await AdminParity.AssertSameAsync(HttpMethod.Get, path, null, staff, ignoreArrayOrder: unordered);
+            // Express leaves the order of equal first names to MySQL; .NET breaks ties by id. GET /reservations
+            // is left out: it always fails on Express (Known differences).
+            await AdminParity.AssertSameAsync(HttpMethod.Get, path, null, staff, ignoreArrayOrder: path.EndsWith("/drivers", StringComparison.Ordinal));
         }
     }
 

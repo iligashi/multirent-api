@@ -135,6 +135,18 @@ public class AdminDeliveryApiTests(ApiFixture api)
         Assert.DoesNotContain(TestData.CustomerId, drivers);
     }
 
+    [Fact]
+    public async Task Only_confirmed_and_active_bookings_are_offered_with_their_return_date()
+    {
+        var reservations = (await ReadAsync(await SendAsync(HttpMethod.Get, $"{Deliveries}/reservations", Staff))).GetProperty("reservations").EnumerateArray().ToList();
+
+        // DRC-1 is a seeded confirmed booking that no test changes; the completed one must not be offered.
+        var confirmed = reservations.Single(r => r.GetProperty("reservation_no").GetString() == "DRC-1");
+        Assert.Equal(new DateTime(2026, 12, 15, 10, 0, 0), confirmed.GetProperty("return_date").GetDateTime());
+        Assert.Equal("Volkswagen Golf 8", confirmed.GetProperty("car_name").GetString());
+        Assert.DoesNotContain(TestData.CompletedUnreviewedId, reservations.Select(r => r.GetProperty("id").GetString()));
+    }
+
     private async Task<string> CreateAsync()
     {
         var id = Guid.NewGuid().ToString();

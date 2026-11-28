@@ -66,13 +66,15 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
 
     public async Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(CancellationToken cancellationToken)
     {
+        // Express selects r.return_date, a column reservations never had, so its route always fails;
+        // the return date is dropoff_date, sent under the name Express meant to use.
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<DeliveryReservationOption>(new CommandDefinition(
             """
             SELECT r.id, r.reservation_no,
                    COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name,
                    CONCAT(c.brand, ' ', c.model) AS car_name,
-                   r.pickup_date, r.return_date
+                   r.pickup_date, r.dropoff_date AS return_date
             FROM reservations r
             LEFT JOIN users u ON u.id = r.user_id
             JOIN cars c ON c.id = r.car_id

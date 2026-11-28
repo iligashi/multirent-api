@@ -129,6 +129,7 @@ sends 18, so restart Express before running it twice in a row.
 | `cost`, `mileage_at_service`, `interval_days`, `interval_km` sent as `null` on a `PUT` | Stored as null | Same; negative values are refused | Clears the value on purpose |
 | Order of maintenance types with the same name, and of records on the same date (lists and alerts) | Left to MySQL | Broken by id | Stable pages |
 | `/admin/maintenance/records` and `/car/:carId` `page`/`limit` | `parseInt`, unbounded | Page at least 1, limit clamped to 1–100 (default 20) | Same rule as the other admin lists |
+| `GET /admin/deliveries/reservations` | Always 500: it selects `r.return_date`, which `reservations` does not have | 200; `return_date` is the booking's `dropoff_date` | The route works |
 | `POST /admin/deliveries` with a `driver_id` of a customer | Assigned (any user id is taken) | 400 "Driver not found"; only the users `GET /drivers` lists (staff, driver, manager, owner) can be given a delivery | A customer cannot be a driver |
 | `POST /admin/deliveries` with an unknown `reservation_id` or `driver_id`, a bad `type`, or coordinates that are not numbers or out of range | MySQL rejects the row (500 with the SQL error) | 400 ("Reservation not found" / "Driver not found" for the references) | A bad body is the client's error |
 | `POST /admin/deliveries/:id/location` with `lat`/`lng` out of range, a negative `speed`, or a `heading` above 360 | Stored if MySQL takes it, else 500 | 400 | A position must be on the map |
