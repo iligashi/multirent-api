@@ -179,7 +179,6 @@ public static class AdminCarRequest
     private const int MaxPlateLength = 20;
     private const int MaxVinLength = 17;
     private const int MaxAltTextLength = 255;
-    private const int MaxUrlLength = 2048;
     private const int MaxFeatures = 50;
     private const int MaxFeatureLength = 100;
     private const int MaxCount = 100;
@@ -258,37 +257,14 @@ public static class AdminCarRequest
             return (null, UrlRequiredMessage);
         }
 
-        var url = reader.RequiredText("url", MaxUrlLength);
-        if (url is not null && !IsImageUrl(url))
+        var url = reader.RequiredText("url", ImageUrl.MaxLength);
+        if (url is not null && !ImageUrl.IsAllowed(url))
         {
-            reader.Fail<string>("url must be an http(s) URL or a path starting with /");
+            reader.Fail<string>($"url {ImageUrl.Rule}");
         }
 
         var altText = reader.OptionalText("alt_text", MaxAltTextLength);
         return reader.Error is null ? (new NewCarImage(url!, altText, reader.IsTruthy("is_primary")), null) : (null, reader.Error);
-    }
-
-    /// <summary>
-    /// An absolute http(s) URL or a path on this site (such as <c>/uploads/x.webp</c>). Other
-    /// schemes (<c>javascript:</c>, <c>data:</c>) and protocol-relative <c>//host</c> are refused:
-    /// the URL ends up in an <c>img src</c> on the public site.
-    /// </summary>
-    public static bool IsImageUrl(string url)
-    {
-        ArgumentNullException.ThrowIfNull(url);
-        if (url.Any(char.IsWhiteSpace) || url.Any(char.IsControl))
-        {
-            return false;
-        }
-
-        if (url.StartsWith('/'))
-        {
-            return !url.StartsWith("//", StringComparison.Ordinal) && !url.StartsWith("/\\", StringComparison.Ordinal);
-        }
-
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            && uri.Host.Length > 0;
     }
 
     private static int? Count(BodyReader reader, string key) =>

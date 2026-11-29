@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<IMaintenanceRepository, MaintenanceRepository>();
         services.AddScoped<IAdminCarRepository, AdminCarRepository>();
+        services.AddScoped<IAdminBlogRepository, AdminBlogRepository>();
         services.AddScoped<IDeliveryRepository, DeliveryRepository>();
         services.AddScoped<IAdminOverviewRepository, AdminOverviewRepository>();
         services.AddScoped<IContactMessageRepository, ContactMessageRepository>();
