@@ -10,4 +10,5 @@ TestResults/
 appsettings.*.local.json
 
 # Local image uploads (development)
-uploads/
+/uploads/
+/src/NexoraRent.Api/uploads/
