@@ -39,7 +39,7 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
 | 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | ✅ done | Self-contained groups on their own tables |
 | 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | ✅ done | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
-| 7 | Retire Express | 🚧 in progress (migrations and seed moved here) | `migrate` and `seed` commands of this API replace Express's `db:migrate` and `db:seed`; then the frontend routes everything here and Express is removed |
+| 7 | Retire Express | ✅ done (migrations and seed here, nexorarent#24 removed `server/`) | `migrate` and `seed` commands of this API replace Express's `db:migrate` and `db:seed`; then the frontend routes everything here and Express is removed |
 
 ## Rules while both run
 
