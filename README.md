@@ -106,6 +106,30 @@ dotnet run --project src/NexoraRent.Api
 The API listens on `http://localhost:5080`. In development, the OpenAPI document is at
 `/openapi/v1.json`.
 
+### Database
+
+The schema migrations live in
+[`src/NexoraRent.Infrastructure/Migrations/Sql`](src/NexoraRent.Infrastructure/Migrations/Sql) and are
+applied by the API itself:
+
+```bash
+dotnet run --project src/NexoraRent.Api -- migrate   # apply new migrations
+dotnet run --project src/NexoraRent.Api -- seed      # owner account, locations, cars, extras, settings
+```
+
+`migrate` keeps the `_migrations` table and advisory lock of the old Express runner, so a database
+Express migrated carries on where it stopped. Add a schema change as the next numbered `.sql` file.
+Migrations are never edited once applied, have no down step, and must stay compatible with the
+previous release, since it keeps running until the new one takes over.
+
+`seed` reads `SEED_ADMIN_PASSWORD` (12+ characters) for the owner `admin@nexorarentacar.com`.
+Without it, a random password is printed once; production requires it.
+
+In production, run `migrate` once per release before the new version takes traffic (on Railway, as
+the pre-deploy command `dotnet NexoraRent.Api.dll migrate`). It uses `MIGRATION_DB_USER` and
+`MIGRATION_DB_PASSWORD`, an account separate from the runtime `DB_USER` with the schema privileges
+the migrations need, and refuses to run in production without them.
+
 With Docker instead:
 
 ```bash

@@ -1,12 +1,20 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
+using NexoraRent.Api;
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Endpoints;
 using NexoraRent.Api.Http;
 using NexoraRent.Infrastructure;
 using NexoraRent.Infrastructure.Data;
 using NexoraRent.Infrastructure.Uploads;
+
+// `migrate` and `seed` run against the database and exit; anything else starts the API.
+if (DatabaseCommands.IsCommand(args))
+{
+    Environment.ExitCode = await DatabaseCommands.RunAsync(args);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 

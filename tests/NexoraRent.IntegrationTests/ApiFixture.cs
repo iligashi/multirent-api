@@ -1,6 +1,9 @@
+using Dapper;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
+using NexoraRent.Infrastructure.Migrations;
 using Testcontainers.MySql;
 
 [assembly: AssemblyFixture(typeof(NexoraRent.IntegrationTests.ApiFixture))]
@@ -78,7 +81,10 @@ public sealed class ApiFixture : IAsyncLifetime
             return;
         }
 
-        await RunScriptAsync("001_schema.sql");
+        // The real migrations, so the tests run on the production schema. Their starter data
+        // (003_local_data.sql) is removed again: the tests count rows of their own seed.
+        await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_mysql.GetConnectionString(), TestContext.Current.CancellationToken);
+        await ClearDataAsync();
         await RunScriptAsync("002_seed.sql");
 
         var connectionString = _mysql.GetConnectionString();
@@ -109,6 +115,16 @@ public sealed class ApiFixture : IAsyncLifetime
         {
             await _mysql.DisposeAsync();
         }
+    }
+
+    private async Task ClearDataAsync()
+    {
+        await using var connection = new MySqlConnection(_mysql!.GetConnectionString());
+        await connection.OpenAsync();
+        var tables = await connection.QueryAsync<string>(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' AND table_name <> '_migrations'");
+        var truncate = string.Concat(tables.Select(table => $"TRUNCATE TABLE `{table}`;"));
+        await connection.ExecuteAsync($"SET FOREIGN_KEY_CHECKS = 0; {truncate} SET FOREIGN_KEY_CHECKS = 1;");
     }
 
     private async Task RunScriptAsync(string fileName)

@@ -38,13 +38,13 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
 | 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | ✅ done | Self-contained groups on their own tables |
-| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | 🚧 in progress (dashboard, revenue, customers, messages, settings, reservations, invoices, `/contact`, cars and images, blog, `/upload` done) | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
-| 7 | Retire Express | ⏳ | Move schema migrations into this repo |
+| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | ✅ done | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
+| 7 | Retire Express | 🚧 in progress (migrations and seed moved here) | `migrate` and `seed` commands of this API replace Express's `db:migrate` and `db:seed`; then the frontend routes everything here and Express is removed |
 
 ## Rules while both run
 
-- **Same database, same schema.** Schema changes go through the Express migrations
-  until step 7.
+- **Same database, same schema.** Since step 7 the migrations live in this repo
+  (`dotnet NexoraRent.Api.dll migrate`); Express runs on that schema until it is removed.
 - **Same secrets.** `JWT_SECRET` must match so access tokens work on both sides.
 - **Same JSON.** Every moved route keeps its URL, status codes, error messages and
   snake_case response shape. The integration tests pin that contract, and the parity
@@ -62,7 +62,7 @@ database, and fails on any difference in status code or JSON body. The comparer 
 accepts the representation differences listed below (numbers, booleans, timestamp
 milliseconds); a missing key, an extra key or a changed value fails the test.
 
-CI runs them in the `parity` job: MySQL 8.4, the Express migrations and seed, then
+CI runs them in the `parity` job: MySQL 8.4, this API's `migrate` and `seed`, then
 `Sql/fixtures.sql` for blog posts and a booking. Every new route group adds its requests
 to `ParityTests.cs` before its rewrite is switched on.
 
