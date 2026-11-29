@@ -118,7 +118,9 @@ dotnet run --project src/NexoraRent.Api -- seed      # owner account, locations,
 ```
 
 `migrate` keeps the `_migrations` table and advisory lock of the old Express runner, so a database
-Express migrated carries on where it stopped. Add a schema change as the next numbered `.sql` file.
+Express migrated carries on where it stopped. Express's `003_local_data.sql`, a snapshot of a local
+database with user accounts, is not part of it: new databases get their starter data from `seed`.
+Add a schema change as the next numbered `.sql` file (007 onwards).
 Migrations are never edited once applied, have no down step, and must stay compatible with the
 previous release, since it keeps running until the new one takes over.
 

@@ -5,11 +5,12 @@ namespace NexoraRent.UnitTests;
 public class MigrationTests
 {
     [Fact]
-    public void The_six_express_migrations_are_embedded_in_order()
+    public void The_express_schema_migrations_are_embedded_in_order_without_the_local_snapshot()
     {
+        // 003_local_data.sql (a local database snapshot with user accounts) is left out on purpose.
         Assert.Equal(
             [
-                "001_initial_schema.sql", "002_features.sql", "003_local_data.sql", "004_admin_audit_log.sql",
+                "001_initial_schema.sql", "002_features.sql", "004_admin_audit_log.sql",
                 "005_booking_and_session_safety.sql", "006_admin_audit_change_summary.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));

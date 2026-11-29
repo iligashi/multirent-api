@@ -81,8 +81,8 @@ public sealed class ApiFixture : IAsyncLifetime
             return;
         }
 
-        // The real migrations, so the tests run on the production schema. Their starter data
-        // (003_local_data.sql) is removed again: the tests count rows of their own seed.
+        // The real migrations, so the tests run on the production schema. Their reference data
+        // (maintenance types, templates, ...) is removed again: the tests count rows of their own seed.
         await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_mysql.GetConnectionString(), TestContext.Current.CancellationToken);
         await ClearDataAsync();
         await RunScriptAsync("002_seed.sql");

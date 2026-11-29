@@ -17,6 +17,12 @@ public sealed record Migration(string Name, string Sql);
 /// name, so a database Express already migrated is picked up where it stopped and the two runners
 /// never apply a file at the same time.
 /// <para>
+/// Express's <c>003_local_data.sql</c> is not carried over: it was a snapshot of a local database
+/// (users with password hashes, among them an owner, reservations, messages) that would land in
+/// every new install. Databases that applied it keep its rows and its <c>_migrations</c> entry;
+/// starter data comes from <see cref="DatabaseSeed"/>.
+/// </para>
+/// <para>
 /// MySQL DDL is not transactional, so there are no down migrations: migrations must be additive
 /// and stay compatible with the previous release (see the operations notes).
 /// </para>
