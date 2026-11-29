@@ -71,5 +71,5 @@ public class WhatsAppMessageTests
     public void Template_changes_are_checked(string body, string message) =>
         Assert.StartsWith(message, NotificationRequestReader.ReadTemplateChanges(Parse(body)).Error, StringComparison.Ordinal);
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }

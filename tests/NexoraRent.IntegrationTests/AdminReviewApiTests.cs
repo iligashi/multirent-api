@@ -175,7 +175,7 @@ public class AdminReviewApiTests(ApiFixture api)
         Assert.Equal($"/api/v1/admin/reviews/{id}/reply", row.Path);
         Assert.Equal(200, row.StatusCode);
         Assert.Equal("put /api/v1/admin/reviews/:id/reply", row.Action);
-        var summary = JsonDocument.Parse(row.ChangeSummary!).RootElement;
+        var summary = JsonElement.Parse(row.ChangeSummary!);
         Assert.Equal(["admin_reply", "extra"], summary.GetProperty("changed_fields").EnumerateArray().Select(f => f.GetString()));
     }
 

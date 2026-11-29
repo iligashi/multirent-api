@@ -310,7 +310,7 @@ public class AuthSessionApiTests(ApiFixture api)
     {
         var part = jwt.Split('.')[1].Replace('-', '+').Replace('_', '/');
         part = part.PadRight(part.Length + ((4 - (part.Length % 4)) % 4), '=');
-        return JsonDocument.Parse(Convert.FromBase64String(part)).RootElement.Clone();
+        return JsonElement.Parse(Convert.FromBase64String(part));
     }
 
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response) =>

@@ -125,5 +125,5 @@ public class AdminCarRequestTests
     public void Image_urls_must_be_http_or_a_site_path(string url, bool allowed) =>
         Assert.Equal(allowed, ImageUrl.IsAllowed(url));
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }

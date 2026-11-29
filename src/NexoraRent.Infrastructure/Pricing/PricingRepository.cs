@@ -181,7 +181,7 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
 
     private static DateTime? ToDate(DateOnly? date) => date?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
-    private static readonly JsonElement NullJson = JsonDocument.Parse("null").RootElement.Clone();
+    private static readonly JsonElement NullJson = JsonElement.Parse("null");
 
     private sealed record CarPrice(decimal PricePerDay, string? Category);
 

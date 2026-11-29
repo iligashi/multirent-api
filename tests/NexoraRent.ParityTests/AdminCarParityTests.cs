@@ -146,7 +146,7 @@ public class AdminCarParityTests
     /// <summary>A features value as a list, whether it came as JSON text (Express) or a list.</summary>
     private static List<string?> Features(JsonElement value)
     {
-        var list = value.ValueKind == JsonValueKind.String ? JsonDocument.Parse(value.GetString()!).RootElement : value;
+        var list = value.ValueKind == JsonValueKind.String ? JsonElement.Parse(value.GetString()!) : value;
         return [.. list.EnumerateArray().Select(f => f.GetString())];
     }
 

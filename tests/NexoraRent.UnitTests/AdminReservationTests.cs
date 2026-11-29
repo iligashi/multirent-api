@@ -123,5 +123,5 @@ public class AdminReservationTests
         Assert.Equal(("status", "Invalid option: expected one of \"pending\"|\"confirmed\"|\"active\""), (issue.Field, issue.Message));
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }
