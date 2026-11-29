@@ -6,8 +6,7 @@ namespace NexoraRent.Api.Endpoints;
 
 /// <summary>
 /// Ported from the car routes of <c>server/src/routes/admin.routes.js</c>. Staff can read a car;
-/// every write needs a manager or owner. Image uploads (<c>POST /cars/:id/images</c>) are not
-/// ported yet and still go to Express.
+/// every write needs a manager or owner. The multipart image upload is in <see cref="UploadEndpoints"/>.
 /// </summary>
 internal static class AdminCarEndpoints
 {
@@ -22,8 +21,9 @@ internal static class AdminCarEndpoints
         cars.MapPut("/{id}", UpdateAsync).RequireManager().WithName("AdminUpdateCar");
         cars.MapDelete("/{id}", DeactivateAsync).RequireManager().WithName("AdminDeactivateCar");
         cars.MapPatch("/{id}/toggle", ToggleAsync).RequireManager().WithName("AdminToggleCar");
-        cars.MapPost("/{id}/images/url", AddImageAsync).RequireManager().WithName("AdminAddCarImageByUrl");
-        cars.MapDelete("/{carId}/images/{imageId}", DeleteImageAsync).RequireManager().WithName("AdminDeleteCarImage");
+        // Express's upload limiter covers every route under /cars/:id/images.
+        cars.MapPost("/{id}/images/url", AddImageAsync).RequireManager().RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminAddCarImageByUrl");
+        cars.MapDelete("/{carId}/images/{imageId}", DeleteImageAsync).RequireManager().RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminDeleteCarImage");
 
         return api;
     }

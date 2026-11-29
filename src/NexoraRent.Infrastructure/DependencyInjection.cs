@@ -1,6 +1,8 @@
+using Amazon.S3;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using NexoraRent.Core.Blog;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Catalog;
@@ -17,6 +19,7 @@ using NexoraRent.Core.Notifications;
 using NexoraRent.Core.Pricing;
 using NexoraRent.Core.Reviews;
 using NexoraRent.Core.Settings;
+using NexoraRent.Core.Uploads;
 using NexoraRent.Core.Users;
 using NexoraRent.Infrastructure.Cars;
 using NexoraRent.Infrastructure.Data;
@@ -31,6 +34,7 @@ using NexoraRent.Infrastructure.Notifications;
 using NexoraRent.Infrastructure.Pricing;
 using NexoraRent.Infrastructure.Reviews;
 using NexoraRent.Infrastructure.Settings;
+using NexoraRent.Infrastructure.Uploads;
 using NexoraRent.Infrastructure.Users;
 
 namespace NexoraRent.Infrastructure;
@@ -72,6 +76,13 @@ public static class DependencyInjection
         services.AddScoped<IContactMessageRepository, ContactMessageRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.TryAddSingleton(TimeProvider.System);
+
+        services.AddSingleton<IImageOptimizer, VipsImageOptimizer>();
+        services.AddSingleton<IAmazonS3>(provider => ObjectImageStorage.CreateClient(provider.GetRequiredService<IOptions<ImageStorageOptions>>().Value));
+        services.AddSingleton<IImageStorage>(provider =>
+            provider.GetRequiredService<IOptions<ImageStorageOptions>>().Value.UseObjectStorage
+                ? ActivatorUtilities.CreateInstance<ObjectImageStorage>(provider)
+                : ActivatorUtilities.CreateInstance<LocalImageStorage>(provider));
         return services;
     }
 }

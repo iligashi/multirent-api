@@ -14,6 +14,12 @@ internal static class RateLimiting
     public const string ContactPolicy = "contact";
 
     /// <summary>
+    /// Same as the Express uploadLimiter: 30 requests per IP every hour, on <c>/upload</c> and every
+    /// route under <c>/admin/cars/:id/images</c> (adding by URL and deleting too, as Express mounts it there).
+    /// </summary>
+    public const string UploadsPolicy = "uploads";
+
+    /// <summary>
     /// Same global budget as Express: 1000 requests per client IP every 15 minutes.
     /// Process-local for now; a shared store is needed once there is more than one instance.
     /// </summary>
@@ -22,6 +28,7 @@ internal static class RateLimiting
         var reservationsLimit = configuration.GetValue("RateLimits:ReservationsPerWindow", 20);
         var authLimit = configuration.GetValue("RateLimits:AuthPerWindow", 20);
         var contactLimit = configuration.GetValue("RateLimits:ContactPerWindow", 5);
+        var uploadsLimit = configuration.GetValue("RateLimits:UploadsPerWindow", 30);
 
         services.AddRateLimiter(options =>
         {
@@ -43,6 +50,7 @@ internal static class RateLimiting
             options.AddPolicy(ReservationsPolicy, context => PerIpEvery15Minutes(context, reservationsLimit));
             options.AddPolicy(AuthPolicy, context => PerIpEvery15Minutes(context, authLimit));
             options.AddPolicy(ContactPolicy, context => PerIp(context, contactLimit, TimeSpan.FromHours(1)));
+            options.AddPolicy(UploadsPolicy, context => PerIp(context, uploadsLimit, TimeSpan.FromHours(1)));
         });
 
         return services;

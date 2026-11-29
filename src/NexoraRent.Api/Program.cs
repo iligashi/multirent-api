@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Endpoints;
 using NexoraRent.Api.Http;
 using NexoraRent.Infrastructure;
 using NexoraRent.Infrastructure.Data;
+using NexoraRent.Infrastructure.Uploads;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,6 +18,10 @@ if (!builder.Environment.IsDevelopment())
 
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection("Database"));
 builder.Services.PostConfigure<DatabaseOptions>(options => LegacyEnvironment.ApplyDatabase(builder.Configuration, options));
+builder.Services.Configure<ImageStorageOptions>(builder.Configuration.GetSection("ImageStorage"));
+builder.Services.PostConfigure<ImageStorageOptions>(options => LegacyEnvironment.ApplyImageStorage(builder.Configuration, builder.Environment, options));
+builder.Services.AddSingleton<UploadGate>();
+builder.Services.AddScoped<ImageUploader>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -44,6 +50,13 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// Like Express's production config check: refuse to start rather than fail the first upload.
+var imageStorage = app.Services.GetRequiredService<IOptions<ImageStorageOptions>>().Value;
+if (imageStorage.Problems() is { Count: > 0 } storageProblems)
+{
+    throw new InvalidOperationException($"Invalid object storage settings: {string.Join("; ", storageProblems)}");
+}
+
 if (app.Environment.IsProduction())
 {
     app.UseForwardedHeaders();
@@ -53,6 +66,11 @@ app.UseMiddleware<RequestIdMiddleware>();
 app.UseApiExceptionHandler();
 app.UseCors(CorsSetup.PolicyName);
 app.UseRateLimiter();
+if (!imageStorage.UseObjectStorage)
+{
+    app.UseLocalUploads(imageStorage.LocalDirectory);
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseWhen(AdminAuditMiddleware.Applies, admin => admin.UseMiddleware<AdminAuditMiddleware>());
@@ -83,6 +101,7 @@ v1.MapAdminDeliveryEndpoints();
 v1.MapAdminReservationEndpoints();
 v1.MapAdminOverviewEndpoints();
 v1.MapContactEndpoints();
+v1.MapUploadEndpoints();
 
 app.MapFallback(() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Route not found"));
 
