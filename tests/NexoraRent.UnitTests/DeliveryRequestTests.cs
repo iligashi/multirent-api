@@ -48,5 +48,5 @@ public class DeliveryRequestTests
         Assert.StartsWith("speed must be a number from 0", DeliveryRequest.ReadLocation(Parse("""{"lat":42,"lng":21,"speed":-3}""")).Error, StringComparison.Ordinal);
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }

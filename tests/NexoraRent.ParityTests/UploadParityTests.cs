@@ -129,7 +129,7 @@ public class UploadParityTests
 
         using var response = await Http.SendAsync(request, Cancel);
         var text = await response.Content.ReadAsStringAsync(Cancel);
-        return ((int)response.StatusCode, JsonDocument.Parse(text).RootElement.Clone());
+        return ((int)response.StatusCode, JsonElement.Parse(text));
     }
 
     private static async Task<(string Loader, int Width, int Height)> FetchAsync(Uri api, string url)

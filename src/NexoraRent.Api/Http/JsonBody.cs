@@ -11,7 +11,7 @@ internal static class JsonBody
 {
     public const int MaxBytes = 1024 * 1024;
 
-    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
+    private static readonly JsonElement EmptyObject = JsonElement.Parse("{}");
 
     public static async Task<(JsonElement Body, IResult? Error)> ReadObjectAsync(HttpRequest request, CancellationToken cancellationToken)
     {

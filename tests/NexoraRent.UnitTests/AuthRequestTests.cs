@@ -122,5 +122,5 @@ public class AuthRequestTests
         Assert.Equal(new ProfileChanges(null, null, "044"), changes);
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }

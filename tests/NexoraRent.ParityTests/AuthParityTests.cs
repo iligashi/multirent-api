@@ -187,7 +187,7 @@ public class AuthParityTests
         using var response = await Http.SendAsync(request, Cancel);
         var text = await response.Content.ReadAsStringAsync(Cancel);
         // A 204 has no body; compare it as null so both sides still line up.
-        var json = JsonDocument.Parse(text.Length == 0 ? "null" : text).RootElement.Clone();
+        var json = JsonElement.Parse(text.Length == 0 ? "null" : text);
         return new Reply((int)response.StatusCode, json, NewRefreshToken(response));
     }
 

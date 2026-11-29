@@ -110,5 +110,5 @@ public class MaintenanceRequestTests
         Assert.Equal("notes must be text of at most 65535 bytes", error);
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 }

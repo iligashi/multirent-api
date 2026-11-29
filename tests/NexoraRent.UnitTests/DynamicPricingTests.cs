@@ -102,6 +102,6 @@ public class DynamicPricingTests
         Name = name,
         Type = type,
         Multiplier = multiplier,
-        Conditions = JsonDocument.Parse(conditions).RootElement.Clone(),
+        Conditions = JsonElement.Parse(conditions),
     };
 }
