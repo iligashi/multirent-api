@@ -63,6 +63,11 @@ public class UploadApiTests(ApiFixture api)
             Assert.Equal(message, (await ReadAsync(response)).GetProperty("error").GetString());
         }
 
+        // A multipart body with no parts at all is malformed (a 500 on Express).
+        using var empty = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/v1/upload", UriKind.Relative)) { Content = new MultipartFormDataContent() };
+        empty.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Owner);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.SendAsync(empty, Cancel)).StatusCode);
+
         // A JSON body has no files, as multer skips it.
         using var json = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/v1/upload", UriKind.Relative)) { Content = JsonContent.Create(new { url = "x" }) };
         json.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Owner);
@@ -129,6 +134,11 @@ public class UploadApiTests(ApiFixture api)
     private async Task<HttpResponseMessage> PostAsync(string path, string? token, params (string Field, byte[] Bytes, string Type)[] files)
     {
         using var form = new MultipartFormDataContent();
+        if (files.Length == 0)
+        {
+            form.Add(new StringContent("hello"), "note"); // a form with a text field and no file
+        }
+
         foreach (var (field, bytes, type) in files)
         {
             var part = new ByteArrayContent(bytes);
