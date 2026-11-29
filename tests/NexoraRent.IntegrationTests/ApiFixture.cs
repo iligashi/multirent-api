@@ -21,6 +21,9 @@ public sealed class ApiFixture : IAsyncLifetime
     public const string JwtRefreshSecret = "integration-refresh-secret-that-is-long-enough-987654";
     public const string ClientOrigin = "http://localhost:3000";
 
+    /// <summary>Where the API under test writes uploaded images.</summary>
+    public static readonly string UploadsDirectory = Path.Combine(Path.GetTempPath(), $"nexorarent-uploads-{Guid.NewGuid():N}");
+
     private MySqlContainer? _mysql;
     private WebApplicationFactory<Program>? _factory;
 
@@ -90,6 +93,8 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("RateLimits:ReservationsPerWindow", "100000");
             builder.UseSetting("RateLimits:AuthPerWindow", "100000");
             builder.UseSetting("RateLimits:ContactPerWindow", "100000");
+            builder.UseSetting("RateLimits:UploadsPerWindow", "100000");
+            builder.UseSetting("UPLOADS_DIR", UploadsDirectory);
         });
     }
 

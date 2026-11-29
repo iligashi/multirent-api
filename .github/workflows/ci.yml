@@ -117,7 +117,8 @@ jobs:
       - name: Start both APIs
         run: |
           (cd express/server && PORT=4000 nohup node src/index.js > "$RUNNER_TEMP/express.log" 2>&1 &)
-          nohup dotnet src/NexoraRent.Api/bin/Release/net10.0/NexoraRent.Api.dll --urls http://127.0.0.1:5080 > "$RUNNER_TEMP/dotnet.log" 2>&1 &
+          # Uploads go to Express's folder, as Express (in development) stores them locally too.
+          IMAGE_STORAGE=local UPLOADS_DIR="$PWD/express/server/uploads"             nohup dotnet src/NexoraRent.Api/bin/Release/net10.0/NexoraRent.Api.dll --urls http://127.0.0.1:5080 > "$RUNNER_TEMP/dotnet.log" 2>&1 &
           for url in "$PARITY_EXPRESS_URL/api/health" "$PARITY_DOTNET_URL/api/health"; do
             timeout 60 bash -c "until curl -sf '$url' > /dev/null; do sleep 1; done" || { echo "$url did not come up"; exit 1; }
           done

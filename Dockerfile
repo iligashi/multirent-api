@@ -8,10 +8,11 @@ COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/NexoraRent.Core/NexoraRent.Core.csproj src/NexoraRent.Core/
 COPY src/NexoraRent.Infrastructure/NexoraRent.Infrastructure.csproj src/NexoraRent.Infrastructure/
 COPY src/NexoraRent.Api/NexoraRent.Api.csproj src/NexoraRent.Api/
-RUN dotnet restore src/NexoraRent.Api/NexoraRent.Api.csproj
+# For linux-x64 only, so the image carries one copy of libvips (NetVips.Native), not one per platform.
+RUN dotnet restore src/NexoraRent.Api/NexoraRent.Api.csproj -r linux-x64
 
 COPY src/ src/
-RUN dotnet publish src/NexoraRent.Api/NexoraRent.Api.csproj -c Release -o /app --no-restore
+RUN dotnet publish src/NexoraRent.Api/NexoraRent.Api.csproj -c Release -r linux-x64 --self-contained false -o /app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app

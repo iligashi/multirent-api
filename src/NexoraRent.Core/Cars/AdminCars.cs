@@ -322,5 +322,11 @@ public interface IAdminCarRepository
     /// <summary>Adds the image last in the gallery. Null when there is no such car.</summary>
     Task<AdminCarImage?> AddImageAsync(string carId, NewCarImage image, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Adds uploaded images after the gallery, in one transaction; the first is primary when the
+    /// car had none. Null when there is no such car.
+    /// </summary>
+    Task<IReadOnlyList<AdminCarImage>?> AddUploadedImagesAsync(string carId, IReadOnlyList<string> urls, CancellationToken cancellationToken);
+
     Task<bool> DeleteImageAsync(string carId, string imageId, CancellationToken cancellationToken);
 }

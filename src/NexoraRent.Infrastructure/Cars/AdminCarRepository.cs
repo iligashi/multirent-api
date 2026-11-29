@@ -156,6 +156,39 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
         return saved;
     }
 
+    public async Task<IReadOnlyList<AdminCarImage>?> AddUploadedImagesAsync(string carId, IReadOnlyList<string> urls, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(urls);
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var car = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT id FROM cars WHERE id = @carId FOR UPDATE", new { carId }, transaction, cancellationToken: cancellationToken));
+        if (car is null)
+        {
+            return null;
+        }
+
+        var last = await connection.ExecuteScalarAsync<int?>(new CommandDefinition(
+            "SELECT MAX(sort_order) FROM car_images WHERE car_id = @carId", new { carId }, transaction, cancellationToken: cancellationToken));
+
+        var saved = new List<AdminCarImage>(urls.Count);
+        for (var index = 0; index < urls.Count; index++)
+        {
+            var id = Guid.NewGuid().ToString();
+            await connection.ExecuteAsync(new CommandDefinition(
+                "INSERT INTO car_images (id, car_id, url, is_primary, sort_order) VALUES (@id, @carId, @url, @isPrimary, @sortOrder)",
+                new { id, carId, url = urls[index], isPrimary = last is null && index == 0, sortOrder = (last + 1 ?? 0) + index },
+                transaction,
+                cancellationToken: cancellationToken));
+            saved.Add(await connection.QuerySingleAsync<AdminCarImage>(new CommandDefinition(
+                "SELECT * FROM car_images WHERE id = @id", new { id }, transaction, cancellationToken: cancellationToken)));
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return saved;
+    }
+
     public async Task<bool> DeleteImageAsync(string carId, string imageId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);

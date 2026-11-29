@@ -1,5 +1,6 @@
 using System.Globalization;
 using NexoraRent.Infrastructure.Data;
+using NexoraRent.Infrastructure.Uploads;
 
 namespace NexoraRent.Api.Http;
 
@@ -21,6 +22,35 @@ internal static class LegacyEnvironment
         {
             options.Port = port;
         }
+    }
+
+    /// <summary>
+    /// OBJECT_STORAGE_* as in Express's <c>config.js</c>. Like Express, object storage is used in
+    /// production and a local folder otherwise; IMAGE_STORAGE (<c>object</c> or <c>local</c>) overrides
+    /// that, e.g. for the parity job, which runs the API as Production next to a development Express.
+    /// UPLOADS_DIR is the local folder (default <c>uploads</c> in the content root); in development it
+    /// can point at Express's <c>server/uploads</c>, which the client proxies <c>/uploads</c> to.
+    /// </summary>
+    public static void ApplyImageStorage(IConfiguration configuration, IHostEnvironment environment, ImageStorageOptions options)
+    {
+        options.UseObjectStorage = configuration["IMAGE_STORAGE"] switch
+        {
+            null or "" => environment.IsProduction(),
+            "object" => true,
+            "local" => false,
+            var other => throw new InvalidOperationException($"IMAGE_STORAGE must be object or local, not '{other}'."),
+        };
+        options.Bucket = configuration["OBJECT_STORAGE_BUCKET"] ?? options.Bucket;
+        options.Region = configuration["OBJECT_STORAGE_REGION"] ?? options.Region;
+        options.Endpoint = configuration["OBJECT_STORAGE_ENDPOINT"] ?? options.Endpoint;
+        options.PublicUrl = configuration["OBJECT_STORAGE_PUBLIC_URL"] ?? options.PublicUrl;
+        options.ForcePathStyle = (configuration["OBJECT_STORAGE_FORCE_PATH_STYLE"] ?? (options.ForcePathStyle ? "true" : "false")) switch
+        {
+            "true" => true,
+            "false" => false,
+            var other => throw new InvalidOperationException($"OBJECT_STORAGE_FORCE_PATH_STYLE must be true or false, not '{other}'."),
+        };
+        options.LocalDirectory = Path.GetFullPath(configuration["UPLOADS_DIR"] ?? options.LocalDirectory, environment.ContentRootPath);
     }
 
     public static string? JwtSecret(IConfiguration configuration) =>
