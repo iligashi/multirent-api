@@ -1,31 +1,17 @@
 # Migration plan: Express → ASP.NET Core
 
 The Next.js frontend in [nexorarent](https://github.com/iligashi/nexorarent) talks to
-one base URL (`NEXT_PUBLIC_API_URL`). Routes move to this API one group at a time,
-while both backends share the same MySQL database.
+one base URL (`NEXT_PUBLIC_API_URL`). Routes moved to this API one group at a time,
+while both backends shared the same MySQL database.
 
-## How traffic is split
+**Done:** every route is served here, Express is removed (nexorarent#24) and the schema
+migrations live in this repo. This page records how it went and the differences from Express.
 
-Next.js rewrites send each route group to the backend that owns it. The browser only
-sees the frontend's own domain, so the `refreshToken` cookie stays first-party (no
-third-party cookie problems in Safari) and no CORS is needed in production.
+## How traffic was split
 
-```ts
-// client/next.config.ts in the nexorarent repo
-const DOTNET_API = process.env.DOTNET_API_URL;   // e.g. https://nexorarent-api.up.railway.app
-const EXPRESS_API = process.env.EXPRESS_API_URL; // e.g. https://nexora-rent-production.up.railway.app
-
-async rewrites() {
-  return [
-    // Moved to .NET
-    { source: '/api/v1/cars/:path*', destination: `${DOTNET_API}/api/v1/cars/:path*` },
-    // Everything else stays on Express until it moves
-    { source: '/api/v1/:path*', destination: `${EXPRESS_API}/api/v1/:path*` },
-  ];
-}
-```
-
-Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-line change.
+Next.js rewrites sent each route group to the backend that owned it, so the browser only saw
+the frontend's own domain and the `refreshToken` cookie stayed first-party. Now one rewrite
+sends `/api/v1` and `/uploads` to `API_URL` (`client/next.config.ts` in nexorarent).
 
 ## Order
 
@@ -41,53 +27,14 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | ✅ done | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
 | 7 | Retire Express | ✅ done (migrations and seed here, nexorarent#24 removed `server/`) | `migrate` and `seed` commands of this API replace Express's `db:migrate` and `db:seed`; then the frontend routes everything here and Express is removed |
 
-## Rules while both run
+## Parity tests (removed with Express)
 
-- **Same database, same schema.** Since step 7 the migrations live in this repo
-  (`dotnet NexoraRent.Api.dll migrate`); Express runs on that schema until it is removed.
-- **Same secrets.** `JWT_SECRET` must match so access tokens work on both sides.
-- **Same JSON.** Every moved route keeps its URL, status codes, error messages and
-  snake_case response shape. The integration tests pin that contract, and the parity
-  tests prove it against the real Express API (see below).
-- **Shared locks for shared writes.** Customer bookings move in step 4, while admin
-  bookings, status changes and extensions stay on Express until step 6. Until then both
-  APIs write `reservations`, so both take the same MySQL `GET_LOCK`
-  (`nexorarent:reservation:{carId}`) and lock the car and overlapping rows in a
-  transaction. A parity test books one car on both APIs at once and expects one booking.
-
-## Parity tests
-
-`tests/NexoraRent.ParityTests` sends the same requests to both APIs, running on one
-database, and fails on any difference in status code or JSON body. The comparer only
-accepts the representation differences listed below (numbers, booleans, timestamp
-milliseconds); a missing key, an extra key or a changed value fails the test.
-
-CI runs them in the `parity` job: MySQL 8.4, this API's `migrate` and `seed`, then
-`Sql/fixtures.sql` for blog posts and a booking. Every new route group adds its requests
-to `ParityTests.cs` before its rewrite is switched on.
-
-To run them locally, start both APIs on the same database and set the URLs:
-
-```bash
-PARITY_EXPRESS_URL=http://localhost:4000 PARITY_DOTNET_URL=http://localhost:5080 \
-  dotnet test --project tests/NexoraRent.ParityTests
-```
-
-Express reads `DATETIME` values as UTC (mysql2 `timezone: 'Z'`). Versions before that
-used the Node process time zone, so with an older Express start it with `TZ=UTC`.
-
-### Write routes
-
-`WriteParityTests` sends each write to Express, puts the database back the way it was,
-sends the same write to .NET, and compares the responses and the stored rows (generated
-ids, booking numbers and timestamps excepted). They also book the same car on both APIs at
-the same moment and expect exactly one booking, which proves the two share the lock.
-
-They need two more variables: `PARITY_JWT_SECRET` (the `JWT_SECRET` both APIs use, to sign
-customer tokens) and `PARITY_DB` (a connection string to their database). Use a separate
-database with the Express migrations, seed and `Sql/fixtures.sql`, never your development
-data. Express allows 20 requests to `/reservations` per IP every 15 minutes and the suite
-sends 18, so restart Express before running it twice in a row.
+While both APIs ran, `tests/NexoraRent.ParityTests` sent the same requests to Express and this
+API on one seeded database, and failed on any difference in status code, JSON body or (for
+writes) stored rows; it also booked one car on both at once and expected a single booking. CI
+ran them in a `parity` job on every pull request. With Express gone there is nothing to compare
+against, so the project and the job were removed after step 7; they are in the git history.
+The integration tests pin the same contract against MySQL.
 
 ## Known differences from Express
 

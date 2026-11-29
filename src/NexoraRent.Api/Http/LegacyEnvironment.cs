@@ -27,9 +27,9 @@ internal static class LegacyEnvironment
     /// <summary>
     /// OBJECT_STORAGE_* as in Express's <c>config.js</c>. Like Express, object storage is used in
     /// production and a local folder otherwise; IMAGE_STORAGE (<c>object</c> or <c>local</c>) overrides
-    /// that, e.g. for the parity job, which runs the API as Production next to a development Express.
-    /// UPLOADS_DIR is the local folder (default <c>uploads</c> in the content root); in development it
-    /// can point at Express's <c>server/uploads</c>, which the client proxies <c>/uploads</c> to.
+    /// that. UPLOADS_DIR is the local folder (default <c>uploads</c> in the content root); the
+    /// nexorarent dev script points it at that repo's <c>uploads/</c>, which Next.js forwards
+    /// <c>/uploads</c> to.
     /// </summary>
     public static void ApplyImageStorage(IConfiguration configuration, IHostEnvironment environment, ImageStorageOptions options)
     {
