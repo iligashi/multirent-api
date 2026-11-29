@@ -12,6 +12,7 @@ namespace NexoraRent.IntegrationTests;
 /// <c>POST /contact</c>. Other tests add bookings in parallel, so figures are checked against
 /// the database or within one response rather than as fixed numbers.
 /// </summary>
+[Collection(FleetTests.Name)]
 public class AdminOverviewApiTests(ApiFixture api)
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;

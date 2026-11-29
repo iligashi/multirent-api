@@ -8,6 +8,7 @@ namespace NexoraRent.IntegrationTests;
 /// Checks the cars endpoints against a real MySQL database and the JSON shape
 /// the Next.js client reads (snake_case keys, numbers, booleans).
 /// </summary>
+[Collection(FleetTests.Name)]
 public class CarsApiTests(ApiFixture api)
 {
     private HttpClient Client => api.CreateClient();
@@ -124,8 +125,10 @@ public class CarsApiTests(ApiFixture api)
         var body = await GetJsonAsync($"/api/v1/cars/{TestData.GolfId}/availability?pickup_date={pickup}&dropoff_date={dropoff}");
 
         Assert.Equal(expected, body.GetProperty("is_available").GetBoolean());
-        var blocked = Assert.Single(body.GetProperty("blocked_dates").EnumerateArray());
-        Assert.StartsWith("2026-12-10T10:00:00", blocked.GetProperty("pickup_date").GetString(), StringComparison.Ordinal);
+        // Other tests book the Golf further ahead, so look for the seeded bookings by date.
+        var pickups = body.GetProperty("blocked_dates").EnumerateArray().Select(b => b.GetProperty("pickup_date").GetString()!).ToList();
+        Assert.Contains(pickups, p => p.StartsWith("2026-12-10T10:00:00", StringComparison.Ordinal));
+        Assert.DoesNotContain(pickups, p => p.StartsWith("2026-12-20T10:00:00", StringComparison.Ordinal)); // cancelled
     }
 
     [Theory]
