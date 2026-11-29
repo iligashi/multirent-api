@@ -294,6 +294,21 @@ CREATE TABLE driver_locations (
   FOREIGN KEY (assignment_id) REFERENCES delivery_assignments(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE blog_posts (
+  id CHAR(36) PRIMARY KEY,
+  title VARCHAR(300) NOT NULL,
+  slug VARCHAR(300) UNIQUE NOT NULL,
+  content TEXT NOT NULL,
+  excerpt VARCHAR(500),
+  cover_image TEXT,
+  author_id CHAR(36),
+  is_published BOOLEAN DEFAULT false,
+  published_at DATETIME,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (author_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE contact_messages (
   id CHAR(36) PRIMARY KEY,
   name VARCHAR(200) NOT NULL,
