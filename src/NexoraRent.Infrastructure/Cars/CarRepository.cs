@@ -95,12 +95,12 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         await using var results = await connection.QueryMultipleAsync(
             new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
 
-        var cars = (await results.ReadAsync<Car>()).AsList();
+        var cars = (await results.ReadAsync<CarSummary>()).AsList();
         var total = await results.ReadSingleAsync<int>();
         return new CarPage(cars, total);
     }
 
-    public async Task<IReadOnlyList<Car>> ListFeaturedAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(CancellationToken cancellationToken)
     {
         var sql = $"""
             SELECT c.*, {PrimaryImage} AS image
@@ -111,7 +111,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var cars = await connection.QueryAsync<Car>(new CommandDefinition(sql, cancellationToken: cancellationToken));
+        var cars = await connection.QueryAsync<CarSummary>(new CommandDefinition(sql, cancellationToken: cancellationToken));
         return cars.AsList();
     }
 

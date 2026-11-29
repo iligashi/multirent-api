@@ -1,4 +1,4 @@
--- Extra rows for the parity run, loaded after the Express migrations and seed.
+-- Extra rows for the parity run, loaded after this API's migrate and seed.
 -- The Express seed has no blog posts, so add published and unpublished ones
 -- with distinct dates (the blog list is ordered by published_at).
 
@@ -111,3 +111,15 @@ INSERT INTO driver_locations (id, driver_id, assignment_id, lat, lng, speed, hea
 -- A contact message for the /admin/messages parity tests, older than any real one.
 INSERT INTO contact_messages (id, name, email, phone, subject, message, is_read, created_at) VALUES
   ('dddddddd-0000-4000-8000-000000000601', 'Parity Sender', 'parity-sender@example.test', NULL, 'Parity subject', 'Parity message', false, '2020-01-01 09:00:00');
+
+-- Car images: a gallery of two on the first available car (by slug) and one on the second, so the
+-- car list has cars with and without an image. The seed adds no images.
+INSERT INTO car_images (id, car_id, url, alt_text, is_primary, sort_order, created_at)
+SELECT 'dddddddd-0000-4000-8000-000000000701', id, 'https://img.example.test/parity-1.webp', 'Parity front', true, 0, '2026-01-01 09:00:00'
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+INSERT INTO car_images (id, car_id, url, alt_text, is_primary, sort_order, created_at)
+SELECT 'dddddddd-0000-4000-8000-000000000702', id, 'https://img.example.test/parity-2.webp', NULL, false, 1, '2026-01-01 09:01:00'
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1;
+INSERT INTO car_images (id, car_id, url, alt_text, is_primary, sort_order, created_at)
+SELECT 'dddddddd-0000-4000-8000-000000000703', id, 'https://img.example.test/parity-3.webp', NULL, true, 0, '2026-01-01 09:02:00'
+FROM cars WHERE is_available = true ORDER BY slug LIMIT 1 OFFSET 1;

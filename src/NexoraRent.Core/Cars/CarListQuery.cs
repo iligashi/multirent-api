@@ -76,4 +76,4 @@ public sealed record CarListQuery
     };
 }
 
-public sealed record CarPage(IReadOnlyList<Car> Cars, int Total);
+public sealed record CarPage(IReadOnlyList<CarSummary> Cars, int Total);

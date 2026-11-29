@@ -9,8 +9,10 @@ namespace NexoraRent.IntegrationTests;
 
 /// <summary>
 /// <c>/admin/pricing</c>. Rules made here are limited to the BMW and named <c>Test pricing …</c>,
-/// so the global price preview of other cars does not change.
+/// so the global price preview of other cars does not change. The demand test counts the available
+/// cars, so these tests run apart from the ones that add cars.
 /// </summary>
+[Collection(FleetTests.Name)]
 public class AdminPricingApiTests(ApiFixture api)
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
