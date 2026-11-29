@@ -40,6 +40,16 @@ public class CarsApiTests(ApiFixture api)
         Assert.EndsWith("Z", golf.GetProperty("created_at").GetString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_listed_car_without_images_has_a_null_image_and_the_detail_has_no_image_key()
+    {
+        var bmw = Assert.Single((await GetJsonAsync("/api/v1/cars?search=bmw")).GetProperty("cars").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, bmw.GetProperty("image").ValueKind);
+
+        var detail = (await GetJsonAsync("/api/v1/cars/volkswagen-golf-8")).GetProperty("car");
+        Assert.False(detail.TryGetProperty("image", out _));
+    }
+
     [Theory]
     [InlineData("/api/v1/cars")]
     [InlineData("/api/v1/cars/featured")]

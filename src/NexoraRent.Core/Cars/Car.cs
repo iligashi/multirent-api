@@ -37,10 +37,6 @@ public record Car
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
 
-    /// <summary>Primary image URL. Only set by the list and featured endpoints.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Image { get; init; }
-
     /// <summary>Average approved rating. Not set by the featured endpoint.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? AvgRating { get; init; }
@@ -55,6 +51,15 @@ public record Car
     /// <summary>Latest approved reviews. Only set by the car detail endpoint.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CarReview>? Reviews { get; init; }
+}
+
+/// <summary>
+/// A car in the list and featured endpoints: with its primary image URL, <c>null</c> when it has
+/// none (Express sends <c>"image": null</c>; the detail endpoint has no <c>image</c> key).
+/// </summary>
+public sealed record CarSummary : Car
+{
+    public string? Image { get; init; }
 }
 
 public sealed record CarImage

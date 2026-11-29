@@ -6,7 +6,7 @@ public interface ICarRepository
 {
     Task<CarPage> ListAsync(CarListQuery query, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<Car>> ListFeaturedAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(CancellationToken cancellationToken);
 
     /// <summary>Returns the car with its images and latest approved reviews, or null.</summary>
     Task<Car?> GetBySlugAsync(string slug, CancellationToken cancellationToken);

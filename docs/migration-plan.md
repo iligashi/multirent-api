@@ -38,13 +38,13 @@ Then set `NEXT_PUBLIC_API_URL=/api/v1` on Vercel. Rolling a group back is a one-
 | 5 | `/auth/*`: register, login, refresh, logout, logout-all, profile, loyalty | ✅ done | Same bcrypt hashes, JWTs, `refreshToken` cookie and `refresh_token_sessions` rows, so a session moves freely between the two APIs |
 | 6a | Admin foundation and `/admin/reviews` | ✅ done | Role checks (`requireAdmin`, `requireManager`), and the audit log: every successful admin write gets an `admin_audit_log` row before the response, or a 500 if that row cannot be written |
 | 6b | `/admin/pricing`, `/loyalty`, `/notifications`, `/expenses`, `/maintenance`, `/deliveries` | ✅ done | Self-contained groups on their own tables |
-| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | 🚧 in progress (dashboard, revenue, customers, messages, settings, reservations, invoices, `/contact`, cars and images, blog, `/upload` done) | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
-| 7 | Retire Express | ⏳ | Move schema migrations into this repo |
+| 6c | The rest of `/admin` (dashboard, reservations, cars and images, customers, messages, blog, settings, invoices), `/upload` and `/contact` | ✅ done | Admin reservation writes take the same `GET_LOCK` as customer bookings; images go to object storage |
+| 7 | Retire Express | 🚧 in progress (migrations and seed moved here) | `migrate` and `seed` commands of this API replace Express's `db:migrate` and `db:seed`; then the frontend routes everything here and Express is removed |
 
 ## Rules while both run
 
-- **Same database, same schema.** Schema changes go through the Express migrations
-  until step 7.
+- **Same database, same schema.** Since step 7 the migrations live in this repo
+  (`dotnet NexoraRent.Api.dll migrate`); Express runs on that schema until it is removed.
 - **Same secrets.** `JWT_SECRET` must match so access tokens work on both sides.
 - **Same JSON.** Every moved route keeps its URL, status codes, error messages and
   snake_case response shape. The integration tests pin that contract, and the parity
@@ -62,7 +62,7 @@ database, and fails on any difference in status code or JSON body. The comparer 
 accepts the representation differences listed below (numbers, booleans, timestamp
 milliseconds); a missing key, an extra key or a changed value fails the test.
 
-CI runs them in the `parity` job: MySQL 8.4, the Express migrations and seed, then
+CI runs them in the `parity` job: MySQL 8.4, this API's `migrate` and `seed`, then
 `Sql/fixtures.sql` for blog posts and a booking. Every new route group adds its requests
 to `ParityTests.cs` before its rewrite is switched on.
 
@@ -158,6 +158,8 @@ sends 18, so restart Express before running it twice in a row.
 | `features` in the `POST`/`PUT /admin/cars` answer | The stored JSON text on MariaDB (an array on MySQL 8) | Always a list, as `GET` returns it | One shape for the client |
 | `POST /admin/cars/:id/images/url` | Any truthy `url` (`javascript:` too); an unknown car is a 500 (foreign key); the count and insert are separate queries | `http(s)://` or a path starting with `/`; an unknown car is 404; the new image goes after the highest `sort_order` (Express uses the count, which repeats an order after a delete); one transaction with the car row locked | The URL ends up in an `img src`; new images always go last, also when two are added at once |
 | Order of a car's images with the same `sort_order` | Left to MySQL | Broken by `created_at`, then id | Stable galleries |
+| A new database's data (`migrate`) | `db:migrate` inserts `003_local_data.sql`: a local snapshot with three user accounts (one an owner) and their password hashes, reservations and messages | The snapshot is not a migration here; `seed` adds the starter cars, locations, extras and settings | No fabricated customers or a known owner login in a new install. Databases that applied 003 keep it |
+| Rate limits | Kept in Redis in production (`REDIS_URL`), shared by all instances | Kept in the process's memory | Run one API instance; a shared store is a follow-up for running several |
 | AVIF uploads (`/upload`, `POST /admin/cars/:id/images`) | Refused with "Only JPEG, PNG, WebP, and AVIF images are allowed": sharp reports AVIF as `heif`, which is not in its list | Accepted (HEIF with AV1 compression); HEIC is still refused | The message promises AVIF |
 | A file whose content is another format than its type says (a GIF sent as `image/png`) | "Only JPEG, PNG, WebP, and AVIF images are allowed" (sharp reads the GIF, then refuses its format) | "Uploaded file is not a valid supported image": only the JPEG, PNG, WebP and HEIF loaders of libvips may run on an upload | Untrusted files never reach the other decoders |
 | Upload errors in production | Every message, the 400s and 413s too, is replaced by "Internal server error" | The real message ("File too large", "No file uploaded", ...) | The client can say what went wrong |

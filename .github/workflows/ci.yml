@@ -88,18 +88,23 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Migrate and seed with the Express scripts
+      - name: Install the Express API
         working-directory: express/server
-        run: |
-          npm ci --omit=dev
-          npm run db:migrate
-          npm run db:seed
-
-      - name: Load parity fixtures
-        run: mysql -h 127.0.0.1 -uroot -pparity drenas_rentacar < tests/NexoraRent.ParityTests/Sql/fixtures.sql
+        run: npm ci --omit=dev
 
       - name: Build
         run: dotnet build NexoraRent.slnx -c Release
+
+      # The schema and starter data now come from this repo (step 7); Express runs on them as is.
+      - name: Migrate and seed with the .NET commands
+        env:
+          DOTNET_ENVIRONMENT: Development
+        run: |
+          dotnet src/NexoraRent.Api/bin/Release/net10.0/NexoraRent.Api.dll migrate
+          dotnet src/NexoraRent.Api/bin/Release/net10.0/NexoraRent.Api.dll seed
+
+      - name: Load parity fixtures
+        run: mysql -h 127.0.0.1 -uroot -pparity drenas_rentacar < tests/NexoraRent.ParityTests/Sql/fixtures.sql
 
       - name: Generate shared secrets
         run: |
