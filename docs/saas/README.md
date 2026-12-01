@@ -32,9 +32,9 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 `seed` or SQL. Running a second company needs a minimal platform API first; self-service
 onboarding stays in Phase 5.
 
-1. **ADR: audit and support access** (blueprint ADR-0011): platform roles (ADR 6: P0 owner;
-   P1 security, SRE, billing; P2 support, sales, auditor), what each may do, and the
-   time-boxed, audited support session into a tenant.
+1. **ADR: audit and support access** (blueprint ADR-0011): done,
+   [ADR 9](../adr/0009-platform-administration-and-support-access.md). Its open questions
+   for the owner are listed at its end.
 2. **Platform access:** `/api/v1/platform/*` with no tenant, open only to a user with a
    `platform_staff_assignments` row (ADR 5); the first P0 owner granted by a CLI command,
    never by an endpoint. A platform role grants nothing inside a tenant.
@@ -57,11 +57,12 @@ onboarding stays in Phase 5.
 | [6](../adr/0006-rbac-permissions.md) | Named permissions, roles on memberships, checked per request | ADR-0004 | accepted |
 | [7](../adr/0007-tenant-aware-keys.md) | `(tenant_id, id)` composite keys; expand → backfill → enforce → contract | ADR-0005 | accepted |
 | [8](../adr/0008-express-retirement.md) | Express retired, schema owned here | ADR-0012 | accepted |
+| [9](../adr/0009-platform-administration-and-support-access.md) | Platform roles, company lifecycle, audited support sessions; no super-admin bypass | ADR-0011 | accepted |
 
 Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
 reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2), jobs and outbox (0010, Phase 2), audit and
-support access (0011, Phase 1), export and retention (0013, Phase 3), enterprise isolation
+support access (0011, Phase 1: [ADR 9](../adr/0009-platform-administration-and-support-access.md)), export and retention (0013, Phase 3), enterprise isolation
 (0014, Phase 6).
 
 See also the [data ownership map](data-ownership.md).
