@@ -10,7 +10,7 @@ folder holds the decisions we take from it and where the work stands.
 | Phase | What | Status |
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
-| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`) |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); next: platform administration |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
@@ -24,6 +24,26 @@ data (`IDataTenant`) unless `STOREFRONT_REQUIRE_HOST` is set.
 **Release blocker:** no second real rental company until the cross-tenant test matrix
 (blueprint §13.2) passes in CI and an independent security review is done. The matrix is
 `tests/NexoraRent.IntegrationTests/CrossTenantMatrixTests.cs`; the security review is still to do.
+
+### Phase 1, still to do: platform administration
+
+The platform tables exist (`platform_staff_assignments`, `platform_audit_events`, from
+`007_tenancy_expand.sql`), but nothing uses them yet: companies are created only by `migrate`,
+`seed` or SQL. Running a second company needs a minimal platform API first; self-service
+onboarding stays in Phase 5.
+
+1. **ADR: audit and support access** (blueprint ADR-0011): platform roles (ADR 6: P0 owner;
+   P1 security, SRE, billing; P2 support, sales, auditor), what each may do, and the
+   time-boxed, audited support session into a tenant.
+2. **Platform access:** `/api/v1/platform/*` with no tenant, open only to a user with a
+   `platform_staff_assignments` row (ADR 5); the first P0 owner granted by a CLI command,
+   never by an endpoint. A platform role grants nothing inside a tenant.
+3. **Company management:** list companies; create one with its legal entity, brand and
+   `{slug}.nexorarent.com` domain; invite its owner; suspend, reopen and close it.
+4. **Audit:** every platform action writes `platform_audit_events` (actor, action, target
+   tenant, reason).
+5. **Tests:** the platform routes join the cross-tenant matrix; tenant staff and customers get
+   403 on them, and platform staff get 403 on tenant routes outside a support session.
 
 ## Decisions
 
