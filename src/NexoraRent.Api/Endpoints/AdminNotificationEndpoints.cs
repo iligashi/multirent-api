@@ -27,11 +27,11 @@ internal static class AdminNotificationEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListTemplatesAsync(INotificationRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { templates = await repository.ListTemplatesAsync(cancellationToken) });
+    private static async Task<IResult> ListTemplatesAsync(RequestTenant tenant, INotificationRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { templates = await repository.ListTemplatesAsync(tenant.Id, cancellationToken) });
 
     private static async Task<IResult> UpdateTemplateAsync(
-        string id, HttpContext context, INotificationRepository repository, CancellationToken cancellationToken)
+        string id, HttpContext context, RequestTenant tenant, INotificationRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -46,21 +46,21 @@ internal static class AdminNotificationEndpoints
         }
 
         // Express answers 200 with `{}` for a missing template; a 404 tells the client it is gone.
-        return await repository.UpdateTemplateAsync(id, changes, cancellationToken) is { } template
+        return await repository.UpdateTemplateAsync(tenant.Id, id, changes, cancellationToken) is { } template
             ? Results.Ok(new { template })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, "Template not found");
     }
 
     private static async Task<IResult> ListLogAsync(
-        string? page, string? limit, string? status, INotificationRepository repository, CancellationToken cancellationToken)
+        string? page, string? limit, string? status, RequestTenant tenant, INotificationRepository repository, CancellationToken cancellationToken)
     {
         // `if (status)`: an empty status lists everything.
         var result = await repository.ListLogAsync(
-            string.IsNullOrEmpty(status) ? null : status, Paging.FromRaw(page, limit, DefaultLogLimit), cancellationToken);
+            tenant.Id, string.IsNullOrEmpty(status) ? null : status, Paging.FromRaw(page, limit, DefaultLogLimit), cancellationToken);
         return Results.Ok(new { notifications = result.Notifications, total = result.Total });
     }
 
-    private static async Task<IResult> SendAsync(HttpContext context, INotificationSender sender, CancellationToken cancellationToken)
+    private static async Task<IResult> SendAsync(HttpContext context, RequestTenant tenant, INotificationSender sender, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -74,7 +74,7 @@ internal static class AdminNotificationEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await sender.SendAsync(request.Type, request.Recipient, request.ReservationId, userId: null, extraData: null, cancellationToken);
+        var result = await sender.SendAsync(tenant.Id, request.Type, request.Recipient, request.ReservationId, userId: null, extraData: null, cancellationToken);
         return result.Status switch
         {
             // Express answers 200 with `success: false` when no template is active.
@@ -84,6 +84,6 @@ internal static class AdminNotificationEndpoints
         };
     }
 
-    private static async Task<IResult> StatsAsync(INotificationRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(await repository.StatsAsync(cancellationToken));
+    private static async Task<IResult> StatsAsync(RequestTenant tenant, INotificationRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(await repository.StatsAsync(tenant.Id, cancellationToken));
 }

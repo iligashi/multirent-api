@@ -136,20 +136,20 @@ public static class LoyaltyRewardTypes
 /// <summary>Mirrors <c>server/src/routes/admin.loyalty.routes.js</c>.</summary>
 public interface ILoyaltyRepository
 {
-    Task<IReadOnlyList<LoyaltyAccountWithUser>> ListAccountsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<LoyaltyAccountWithUser>> ListAccountsAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>The account and its latest 50 transactions; null when there is no such account.</summary>
-    Task<LoyaltyAccountDetail?> GetAccountAsync(string id, CancellationToken cancellationToken);
+    Task<LoyaltyAccountDetail?> GetAccountAsync(string tenantId, string id, CancellationToken cancellationToken);
 
     /// <summary>Applies and logs the change in one transaction.</summary>
-    Task<PointsAdjustmentResult> AdjustPointsAsync(string id, PointsAdjustment adjustment, CancellationToken cancellationToken);
+    Task<PointsAdjustmentResult> AdjustPointsAsync(string tenantId, string id, PointsAdjustment adjustment, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<LoyaltyReward>> ListRewardsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<LoyaltyReward>> ListRewardsAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<LoyaltyReward> CreateRewardAsync(NewLoyaltyReward reward, CancellationToken cancellationToken);
+    Task<LoyaltyReward> CreateRewardAsync(string tenantId, NewLoyaltyReward reward, CancellationToken cancellationToken);
 
     /// <summary>Null when there is no such reward.</summary>
-    Task<LoyaltyReward?> UpdateRewardAsync(string id, LoyaltyRewardChanges changes, CancellationToken cancellationToken);
+    Task<LoyaltyReward?> UpdateRewardAsync(string tenantId, string id, LoyaltyRewardChanges changes, CancellationToken cancellationToken);
 
-    Task DeleteRewardAsync(string id, CancellationToken cancellationToken);
+    Task DeleteRewardAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

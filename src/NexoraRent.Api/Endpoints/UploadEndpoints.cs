@@ -62,7 +62,7 @@ internal static class UploadEndpoints
     }
 
     private static async Task<IResult> UploadCarImagesAsync(
-        string id, HttpContext context, UploadGate gate, ImageUploader uploader, IAdminCarRepository repository, CancellationToken cancellationToken)
+        string id, HttpContext context, RequestTenant tenant, UploadGate gate, ImageUploader uploader, IAdminCarRepository repository, CancellationToken cancellationToken)
     {
         using var slot = gate.TryEnter();
         if (slot is null)
@@ -77,7 +77,7 @@ internal static class UploadEndpoints
             return formError;
         }
 
-        if (!await repository.ExistsAsync(id, cancellationToken))
+        if (!await repository.ExistsAsync(tenant.Id, id, cancellationToken))
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, "Car not found");
         }
@@ -96,7 +96,7 @@ internal static class UploadEndpoints
         IReadOnlyList<AdminCarImage>? saved;
         try
         {
-            saved = await repository.AddUploadedImagesAsync(id, [.. stored.Select(image => image.Url)], cancellationToken);
+            saved = await repository.AddUploadedImagesAsync(tenant.Id, id, [.. stored.Select(image => image.Url)], cancellationToken);
         }
         catch
         {

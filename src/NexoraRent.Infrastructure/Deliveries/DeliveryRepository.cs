@@ -22,11 +22,20 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
 
     private const string LocationColumns = "lat, lng, speed, heading, recorded_at";
 
-    public async Task<DeliveryPage> ListAsync(string? status, Paging paging, CancellationToken cancellationToken)
+    // A driver is a staff user with one of the driver roles and an active membership in the tenant:
+    // users are global, so the role alone says nothing about which company they drive for.
+    private const string TenantDriverSql = $"""
+        SELECT u.id, u.first_name, u.last_name, u.phone
+        FROM users u
+        JOIN tenant_memberships m ON m.user_id = u.id AND m.tenant_id = @tenantId AND m.status = 'active'
+        WHERE u.role IN ({DriverRolesSql})
+        """;
+
+    public async Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paging);
-        var where = status is null ? "" : "WHERE da.status = @status";
-        var parameters = new { status, paging.Limit, paging.Offset };
+        var where = status is null ? "WHERE da.tenant_id = @tenantId" : "WHERE da.tenant_id = @tenantId AND da.status = @status";
+        var parameters = new { tenantId, status, paging.Limit, paging.Offset };
 
         await using var connection = await connections.OpenAsync(cancellationToken);
 
@@ -40,9 +49,9 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
                    CONCAT(c.brand, ' ', c.model) AS car_name
             FROM delivery_assignments da
             JOIN users d ON d.id = da.driver_id
-            JOIN reservations r ON r.id = da.reservation_id
+            JOIN reservations r ON r.tenant_id = da.tenant_id AND r.id = da.reservation_id
             LEFT JOIN users u ON u.id = r.user_id
-            JOIN cars c ON c.id = r.car_id
+            JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             {where}
             ORDER BY da.created_at DESC, da.id
             LIMIT @Limit OFFSET @Offset
@@ -55,16 +64,17 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         return new DeliveryPage([.. rows], total);
     }
 
-    public async Task<IReadOnlyList<DeliveryDriver>> ListDriversAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeliveryDriver>> ListDriversAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<DeliveryDriver>(new CommandDefinition(
-            $"SELECT id, first_name, last_name, phone FROM users WHERE role IN ({DriverRolesSql}) ORDER BY first_name, id",
+            $"SELECT d.id, d.first_name, d.last_name, d.phone FROM ({TenantDriverSql}) d ORDER BY d.first_name, d.id",
+            new { tenantId },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
 
-    public async Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, CancellationToken cancellationToken)
     {
         // Express selects r.return_date, a column reservations never had, so its route always fails;
         // the return date is dropoff_date, sent under the name Express meant to use.
@@ -77,25 +87,33 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
                    r.pickup_date, r.dropoff_date AS return_date
             FROM reservations r
             LEFT JOIN users u ON u.id = r.user_id
-            JOIN cars c ON c.id = r.car_id
-            WHERE r.status IN ('confirmed', 'active')
+            JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
+            WHERE r.tenant_id = @tenantId AND r.status IN ('confirmed', 'active')
             ORDER BY r.pickup_date DESC, r.id
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
 
-    public async Task<DeliveryWrite> CreateAsync(NewDelivery delivery, CancellationToken cancellationToken)
+    public async Task<DeliveryWrite> CreateAsync(string tenantId, NewDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
         await using var connection = await connections.OpenAsync(cancellationToken);
 
         // Express takes any user id; only the users GET /drivers offers can be given a delivery.
-        var role = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT role FROM users WHERE id = @DriverId", new { delivery.DriverId }, cancellationToken: cancellationToken));
-        if (role is null || !DeliveryValues.DriverRoles.Contains(role))
+        var isDriver = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM ({TenantDriverSql}) d WHERE d.id = @DriverId",
+            new { tenantId, delivery.DriverId },
+            cancellationToken: cancellationToken)) > 0;
+        if (!isDriver)
         {
             return new DeliveryWrite(DeliveryWriteStatus.DriverNotFound);
+        }
+
+        if (!await TenantReferences.ReservationExistsAsync(connection, tenantId, delivery.ReservationId, cancellationToken))
+        {
+            return new DeliveryWrite(DeliveryWriteStatus.ReservationNotFound);
         }
 
         var id = Guid.NewGuid().ToString();
@@ -103,12 +121,13 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO delivery_assignments (id, reservation_id, driver_id, type, destination_lat, destination_lng, destination_address, notes)
-                VALUES (@id, @ReservationId, @DriverId, @Type, @DestinationLat, @DestinationLng, @DestinationAddress, @Notes)
+                INSERT INTO delivery_assignments (id, tenant_id, reservation_id, driver_id, type, destination_lat, destination_lng, destination_address, notes)
+                VALUES (@id, @tenantId, @ReservationId, @DriverId, @Type, @DestinationLat, @DestinationLng, @DestinationAddress, @Notes)
                 """,
                 new
                 {
                     id,
+                    tenantId,
                     delivery.ReservationId,
                     delivery.DriverId,
                     delivery.Type,
@@ -128,13 +147,13 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         }
 
         var created = await connection.QuerySingleAsync<DeliveryAssignment>(new CommandDefinition(
-            $"SELECT {DeliveryColumns} FROM delivery_assignments da JOIN users d ON d.id = da.driver_id WHERE da.id = @id",
-            new { id },
+            $"SELECT {DeliveryColumns} FROM delivery_assignments da JOIN users d ON d.id = da.driver_id WHERE da.tenant_id = @tenantId AND da.id = @id",
+            new { tenantId, id },
             cancellationToken: cancellationToken));
         return new DeliveryWrite(DeliveryWriteStatus.Saved, created);
     }
 
-    public async Task<DeliveryWithDriverPhone?> UpdateStatusAsync(string id, string status, CancellationToken cancellationToken)
+    public async Task<DeliveryWithDriverPhone?> UpdateStatusAsync(string tenantId, string id, string status, CancellationToken cancellationToken)
     {
         // Fixed SQL per status; only the values are parameters.
         var stamp = status switch
@@ -146,15 +165,15 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            $"UPDATE delivery_assignments SET status = @status{stamp} WHERE id = @id", new { id, status }, cancellationToken: cancellationToken));
+            $"UPDATE delivery_assignments SET status = @status{stamp} WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id, status }, cancellationToken: cancellationToken));
 
         return await connection.QuerySingleOrDefaultAsync<DeliveryWithDriverPhone>(new CommandDefinition(
-            $"SELECT {DeliveryColumns}, d.phone AS driver_phone FROM delivery_assignments da JOIN users d ON d.id = da.driver_id WHERE da.id = @id",
-            new { id },
+            $"SELECT {DeliveryColumns}, d.phone AS driver_phone FROM delivery_assignments da JOIN users d ON d.id = da.driver_id WHERE da.tenant_id = @tenantId AND da.id = @id",
+            new { tenantId, id },
             cancellationToken: cancellationToken));
     }
 
-    public async Task<bool> AddLocationAsync(string id, NewDriverLocation location, CancellationToken cancellationToken)
+    public async Task<bool> AddLocationAsync(string tenantId, string id, NewDriverLocation location, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(location);
         await using var connection = await connections.OpenAsync(cancellationToken);
@@ -162,23 +181,23 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         // One statement: the position is filed under the delivery's driver, or nothing is inserted.
         var inserted = await connection.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO driver_locations (id, driver_id, assignment_id, lat, lng, speed, heading)
-            SELECT @locationId, driver_id, id, @Lat, @Lng, @Speed, @Heading
-            FROM delivery_assignments WHERE id = @id
+            INSERT INTO driver_locations (id, tenant_id, driver_id, assignment_id, lat, lng, speed, heading)
+            SELECT @locationId, tenant_id, driver_id, id, @Lat, @Lng, @Speed, @Heading
+            FROM delivery_assignments WHERE tenant_id = @tenantId AND id = @id
             """,
-            new { locationId = Guid.NewGuid().ToString(), id, location.Lat, location.Lng, location.Speed, location.Heading },
+            new { locationId = Guid.NewGuid().ToString(), tenantId, id, location.Lat, location.Lng, location.Speed, location.Heading },
             cancellationToken: cancellationToken));
         return inserted > 0;
     }
 
-    public async Task<IReadOnlyList<DriverLocation>> ListLocationsAsync(string id, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DriverLocation>> ListLocationsAsync(string tenantId, string id, int limit, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
 
         // The id breaks ties between positions sent in the same second.
         var rows = await connection.QueryAsync<DriverLocation>(new CommandDefinition(
-            $"SELECT {LocationColumns} FROM driver_locations WHERE assignment_id = @id ORDER BY recorded_at DESC, id DESC LIMIT @limit",
-            new { id, limit },
+            $"SELECT {LocationColumns} FROM driver_locations WHERE tenant_id = @tenantId AND assignment_id = @id ORDER BY recorded_at DESC, id DESC LIMIT @limit",
+            new { tenantId, id, limit },
             cancellationToken: cancellationToken));
         return [.. rows];
     }

@@ -33,10 +33,10 @@ internal static class AdminMaintenanceEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListTypesAsync(IMaintenanceRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { types = await repository.ListTypesAsync(cancellationToken) });
+    private static async Task<IResult> ListTypesAsync(RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { types = await repository.ListTypesAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> CreateTypeAsync(HttpContext context, IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateTypeAsync(HttpContext context, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -47,10 +47,10 @@ internal static class AdminMaintenanceEndpoints
         var (type, error) = MaintenanceRequest.ReadNewType(body);
         return type is null
             ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
-            : Results.Json(new { type = await repository.CreateTypeAsync(type, cancellationToken) }, statusCode: StatusCodes.Status201Created);
+            : Results.Json(new { type = await repository.CreateTypeAsync(tenant.Id, type, cancellationToken) }, statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> UpdateTypeAsync(string id, HttpContext context, IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateTypeAsync(string id, HttpContext context, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -59,7 +59,7 @@ internal static class AdminMaintenanceEndpoints
         }
 
         // Express checks that the type exists before it looks at the body.
-        if (!await repository.TypeExistsAsync(id, cancellationToken))
+        if (!await repository.TypeExistsAsync(tenant.Id, id, cancellationToken))
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, TypeNotFound);
         }
@@ -70,24 +70,24 @@ internal static class AdminMaintenanceEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return await repository.UpdateTypeAsync(id, changes, cancellationToken) is { } type
+        return await repository.UpdateTypeAsync(tenant.Id, id, changes, cancellationToken) is { } type
             ? Results.Ok(new { type })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, TypeNotFound);
     }
 
     private static Task<IResult> ListRecordsAsync(
-        string? car_id, string? status, string? page, string? limit, IMaintenanceRepository repository, CancellationToken cancellationToken) =>
-        PageAsync(Filter(car_id), Filter(status), page, limit, repository, cancellationToken);
+        string? car_id, string? status, string? page, string? limit, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken) =>
+        PageAsync(Filter(car_id), Filter(status), page, limit, tenant, repository, cancellationToken);
 
     private static Task<IResult> ListForCarAsync(
-        string carId, string? page, string? limit, IMaintenanceRepository repository, CancellationToken cancellationToken) =>
-        PageAsync(carId, null, page, limit, repository, cancellationToken);
+        string carId, string? page, string? limit, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken) =>
+        PageAsync(carId, null, page, limit, tenant, repository, cancellationToken);
 
     private static async Task<IResult> PageAsync(
-        string? carId, string? status, string? page, string? limit, IMaintenanceRepository repository, CancellationToken cancellationToken)
+        string? carId, string? status, string? page, string? limit, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var result = await repository.ListRecordsAsync(carId, status, paging, cancellationToken);
+        var result = await repository.ListRecordsAsync(tenant.Id, carId, status, paging, cancellationToken);
         return Results.Ok(new
         {
             records = result.Records,
@@ -101,13 +101,13 @@ internal static class AdminMaintenanceEndpoints
         });
     }
 
-    private static async Task<IResult> AlertsAsync(IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> AlertsAsync(RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
-        var alerts = await repository.AlertsAsync(cancellationToken);
+        var alerts = await repository.AlertsAsync(tenant.Id, cancellationToken);
         return Results.Ok(new { upcoming = alerts.Upcoming, overdue = alerts.Overdue });
     }
 
-    private static async Task<IResult> CreateRecordAsync(HttpContext context, IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateRecordAsync(HttpContext context, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -121,11 +121,11 @@ internal static class AdminMaintenanceEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.CreateRecordAsync(record, context.CurrentUser()!.Id, cancellationToken);
+        var result = await repository.CreateRecordAsync(tenant.Id, record, context.CurrentUser()!.Id, cancellationToken);
         return WriteResult(result, StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> UpdateRecordAsync(string id, HttpContext context, IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateRecordAsync(string id, HttpContext context, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -133,7 +133,7 @@ internal static class AdminMaintenanceEndpoints
             return bodyError;
         }
 
-        if (!await repository.RecordExistsAsync(id, cancellationToken))
+        if (!await repository.RecordExistsAsync(tenant.Id, id, cancellationToken))
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, RecordNotFound);
         }
@@ -144,10 +144,10 @@ internal static class AdminMaintenanceEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return WriteResult(await repository.UpdateRecordAsync(id, changes, cancellationToken), StatusCodes.Status200OK);
+        return WriteResult(await repository.UpdateRecordAsync(tenant.Id, id, changes, cancellationToken), StatusCodes.Status200OK);
     }
 
-    private static async Task<IResult> CompleteRecordAsync(string id, HttpContext context, IMaintenanceRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CompleteRecordAsync(string id, HttpContext context, RequestTenant tenant, IMaintenanceRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -159,12 +159,12 @@ internal static class AdminMaintenanceEndpoints
         if (completion is null)
         {
             // Express answers a missing record first.
-            return await repository.RecordExistsAsync(id, cancellationToken)
+            return await repository.RecordExistsAsync(tenant.Id, id, cancellationToken)
                 ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
                 : ErrorHandling.Error(StatusCodes.Status404NotFound, RecordNotFound);
         }
 
-        return WriteResult(await repository.CompleteRecordAsync(id, completion, context.CurrentUser()!.Id, cancellationToken), StatusCodes.Status200OK);
+        return WriteResult(await repository.CompleteRecordAsync(tenant.Id, id, completion, context.CurrentUser()!.Id, cancellationToken), StatusCodes.Status200OK);
     }
 
     private static IResult WriteResult(MaintenanceWrite<MaintenanceRecord> result, int successStatus) => result.Status switch

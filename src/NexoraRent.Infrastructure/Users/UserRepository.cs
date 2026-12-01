@@ -84,12 +84,12 @@ public sealed class UserRepository(MySqlConnectionFactory connections) : IUserRe
             new CommandDefinition(SelectById, new { id }, cancellationToken: cancellationToken));
     }
 
-    public async Task<LoyaltySummary?> GetLoyaltyAsync(string userId, CancellationToken cancellationToken)
+    public async Task<LoyaltySummary?> GetLoyaltyAsync(string tenantId, string userId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<LoyaltySummary>(new CommandDefinition(
-            "SELECT points_balance, tier FROM loyalty_accounts WHERE user_id = @userId",
-            new { userId }, cancellationToken: cancellationToken));
+            "SELECT points_balance, tier FROM loyalty_accounts WHERE tenant_id = @tenantId AND user_id = @userId",
+            new { tenantId, userId }, cancellationToken: cancellationToken));
     }
 
     private sealed record CredentialsRow

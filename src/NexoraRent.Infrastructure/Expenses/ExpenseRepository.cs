@@ -11,19 +11,19 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
 {
     private const string ExpenseColumns = "e.id, e.car_id, e.category, e.description, e.amount, e.expense_date, e.vendor, e.created_by, e.created_at";
 
-    public async Task<CarExpensePage> ListAsync(ExpenseFilter filter, Paging paging, CancellationToken cancellationToken)
+    public async Task<CarExpensePage> ListAsync(string tenantId, ExpenseFilter filter, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(paging);
 
         // Fixed conditions; only the values are parameters. Dates are compared as sent, like Express.
-        var conditions = new List<string>();
+        var conditions = new List<string> { "e.tenant_id = @tenantId" };
         if (filter.CarId is not null) conditions.Add("e.car_id = @CarId");
         if (filter.Category is not null) conditions.Add("e.category = @Category");
         if (filter.DateFrom is not null) conditions.Add("e.expense_date >= @DateFrom");
         if (filter.DateTo is not null) conditions.Add("e.expense_date <= @DateTo");
-        var where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : "";
-        var parameters = new { filter.CarId, filter.Category, filter.DateFrom, filter.DateTo, paging.Limit, paging.Offset };
+        var where = "WHERE " + string.Join(" AND ", conditions);
+        var parameters = new { tenantId, filter.CarId, filter.Category, filter.DateFrom, filter.DateTo, paging.Limit, paging.Offset };
 
         await using var connection = await connections.OpenAsync(cancellationToken);
 
@@ -32,7 +32,7 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
             $"""
             SELECT {ExpenseColumns}, c.brand, c.model
             FROM car_expenses e
-            LEFT JOIN cars c ON c.id = e.car_id
+            LEFT JOIN cars c ON c.tenant_id = e.tenant_id AND c.id = e.car_id
             {where}
             ORDER BY e.expense_date DESC, e.id
             LIMIT @Limit OFFSET @Offset
@@ -45,7 +45,7 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
         return new CarExpensePage([.. rows], total);
     }
 
-    public async Task<ExpenseSummary> SummaryAsync(CancellationToken cancellationToken)
+    public async Task<ExpenseSummary> SummaryAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
 
@@ -54,18 +54,21 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
             """
             SELECT category, COUNT(*) AS count, SUM(amount) AS total
             FROM car_expenses
+            WHERE tenant_id = @tenantId
             GROUP BY category
             ORDER BY total DESC, category
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         var byMonth = await connection.QueryAsync<ExpenseMonthTotal>(new CommandDefinition(
             """
             SELECT DATE_FORMAT(expense_date, '%Y-%m') AS month, SUM(amount) AS total, COUNT(*) AS count
             FROM car_expenses
-            WHERE expense_date >= NOW() - INTERVAL 12 MONTH
+            WHERE tenant_id = @tenantId AND expense_date >= NOW() - INTERVAL 12 MONTH
             GROUP BY month
             ORDER BY month
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         var profitability = await connection.QueryAsync<CarProfitability>(new CommandDefinition(
             """
@@ -77,44 +80,53 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
             LEFT JOIN (
               SELECT car_id, SUM(total_price) AS revenue
               FROM reservations
-              WHERE status IN ('confirmed', 'completed', 'active')
+              WHERE tenant_id = @tenantId AND status IN ('confirmed', 'completed', 'active')
               GROUP BY car_id
             ) rev ON rev.car_id = c.id
             LEFT JOIN (
               SELECT car_id, SUM(amount) AS expenses
               FROM car_expenses
+              WHERE tenant_id = @tenantId
               GROUP BY car_id
             ) exp ON exp.car_id = c.id
+            WHERE c.tenant_id = @tenantId
             ORDER BY profit DESC, c.id
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
 
         return new ExpenseSummary([.. byCategory], [.. byMonth], [.. profitability]);
     }
 
-    public async Task<bool> ExistsAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> ExistsAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM car_expenses WHERE id = @id", new { id }, cancellationToken: cancellationToken)) > 0;
+            "SELECT COUNT(*) FROM car_expenses WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) > 0;
     }
 
-    public async Task<ExpenseWrite> CreateAsync(NewCarExpense expense, string createdBy, CancellationToken cancellationToken)
+    public async Task<ExpenseWrite> CreateAsync(string tenantId, NewCarExpense expense, string createdBy, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(expense);
         var id = Guid.NewGuid().ToString();
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (!await TenantReferences.CarExistsAsync(connection, tenantId, expense.CarId, cancellationToken))
+        {
+            return new ExpenseWrite(ExpenseWriteStatus.CarNotFound);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO car_expenses (id, car_id, category, description, amount, expense_date, vendor, created_by)
-                VALUES (@id, @CarId, @Category, @Description, @Amount, @ExpenseDate, @Vendor, @createdBy)
+                INSERT INTO car_expenses (id, tenant_id, car_id, category, description, amount, expense_date, vendor, created_by)
+                VALUES (@id, @tenantId, @CarId, @Category, @Description, @Amount, @ExpenseDate, @Vendor, @createdBy)
                 """,
                 new
                 {
                     id,
+                    tenantId,
                     expense.CarId,
                     expense.Category,
                     expense.Description,
@@ -130,16 +142,16 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
             return new ExpenseWrite(ExpenseWriteStatus.CarNotFound);
         }
 
-        return new ExpenseWrite(ExpenseWriteStatus.Saved, await GetAsync(connection, id, cancellationToken));
+        return new ExpenseWrite(ExpenseWriteStatus.Saved, await GetAsync(connection, tenantId, id, cancellationToken));
     }
 
-    public async Task<ExpenseWrite> UpdateAsync(string id, CarExpenseChanges changes, CancellationToken cancellationToken)
+    public async Task<ExpenseWrite> UpdateAsync(string tenantId, string id, CarExpenseChanges changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(changes);
 
         // Each column comes from a fixed list; only the values are parameters.
         var sets = new List<string>();
-        var parameters = new DynamicParameters(new { id });
+        var parameters = new DynamicParameters(new { tenantId, id });
         void Set<T>(FieldChange<T> field, string column, Func<T, object?>? convert = null)
         {
             if (field.IsSet)
@@ -157,10 +169,15 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
         Set(changes.Vendor, "vendor");
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (changes.CarId is { IsSet: true, Value: { } carId } && !await TenantReferences.CarExistsAsync(connection, tenantId, carId, cancellationToken))
+        {
+            return new ExpenseWrite(ExpenseWriteStatus.CarNotFound);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
-                $"UPDATE car_expenses SET {string.Join(", ", sets)} WHERE id = @id", parameters, cancellationToken: cancellationToken));
+                $"UPDATE car_expenses SET {string.Join(", ", sets)} WHERE tenant_id = @tenantId AND id = @id", parameters, cancellationToken: cancellationToken));
         }
         catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.NoReferencedRow2)
         {
@@ -168,20 +185,20 @@ public sealed class ExpenseRepository(MySqlConnectionFactory connections) : IExp
         }
 
         // The row can be deleted between the existence check and the update.
-        var expense = await GetAsync(connection, id, cancellationToken);
+        var expense = await GetAsync(connection, tenantId, id, cancellationToken);
         return expense is null ? new ExpenseWrite(ExpenseWriteStatus.NotFound) : new ExpenseWrite(ExpenseWriteStatus.Saved, expense);
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM car_expenses WHERE id = @id", new { id }, cancellationToken: cancellationToken)) > 0;
+            "DELETE FROM car_expenses WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) > 0;
     }
 
-    private static Task<CarExpense?> GetAsync(MySqlConnection connection, string id, CancellationToken cancellationToken) =>
+    private static Task<CarExpense?> GetAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
         connection.QuerySingleOrDefaultAsync<CarExpense>(new CommandDefinition(
-            $"SELECT {ExpenseColumns} FROM car_expenses e WHERE e.id = @id", new { id }, cancellationToken: cancellationToken));
+            $"SELECT {ExpenseColumns} FROM car_expenses e WHERE e.tenant_id = @tenantId AND e.id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
 
     private static DateTime ToDate(DateOnly date) => date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 }

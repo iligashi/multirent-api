@@ -1,3 +1,4 @@
+using NexoraRent.Api.Auth;
 using NexoraRent.Core.Catalog;
 
 namespace NexoraRent.Api.Endpoints;
@@ -7,13 +8,15 @@ internal static class CatalogEndpoints
 {
     public static RouteGroupBuilder MapCatalogEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/locations", async (ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { locations = await catalog.ListActiveLocationsAsync(cancellationToken) }))
+        api.MapGet("/locations", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
+                Results.Ok(new { locations = await catalog.ListActiveLocationsAsync(tenant.Id, cancellationToken) }))
+            .RequireStorefront()
             .WithTags("Catalog")
             .WithName("ListLocations");
 
-        api.MapGet("/extras", async (ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { extras = await catalog.ListActiveExtrasAsync(cancellationToken) }))
+        api.MapGet("/extras", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
+                Results.Ok(new { extras = await catalog.ListActiveExtrasAsync(tenant.Id, cancellationToken) }))
+            .RequireStorefront()
             .WithTags("Catalog")
             .WithName("ListExtras");
 

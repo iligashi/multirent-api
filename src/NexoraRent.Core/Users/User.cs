@@ -39,7 +39,7 @@ public interface IUserRepository
 
     Task<User?> UpdateProfileAsync(string id, ProfileChanges changes, CancellationToken cancellationToken);
 
-    Task<LoyaltySummary?> GetLoyaltyAsync(string userId, CancellationToken cancellationToken);
+    Task<LoyaltySummary?> GetLoyaltyAsync(string tenantId, string userId, CancellationToken cancellationToken);
 }
 
 /// <summary>Hashes and checks passwords with bcrypt, compatible with <c>bcryptjs</c> in Express.</summary>

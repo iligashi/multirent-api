@@ -17,18 +17,19 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
     private static readonly string[] OccupyingStatuses = [.. ReservationStatuses.Occupying];
 
     private const string PrimaryImage =
-        "(SELECT url FROM car_images WHERE car_id = c.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)";
+        "(SELECT url FROM car_images WHERE tenant_id = c.tenant_id AND car_id = c.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)";
 
     // Ratings come from approved reviews on any reservation of the car.
     private const string RatingJoins = """
-        LEFT JOIN reservations res ON res.car_id = c.id
-        LEFT JOIN reviews rv ON rv.reservation_id = res.id AND rv.is_approved = true
+        LEFT JOIN reservations res ON res.tenant_id = c.tenant_id AND res.car_id = c.id
+        LEFT JOIN reviews rv ON rv.tenant_id = c.tenant_id AND rv.reservation_id = res.id AND rv.is_approved = true
         """;
 
-    public async Task<CarPage> ListAsync(CarListQuery query, CancellationToken cancellationToken)
+    public async Task<CarPage> ListAsync(string tenantId, CarListQuery query, CancellationToken cancellationToken)
     {
-        var where = new StringBuilder("WHERE c.is_available = true");
+        var where = new StringBuilder("WHERE c.tenant_id = @TenantId AND c.is_available = true");
         var parameters = new DynamicParameters();
+        parameters.Add("TenantId", tenantId);
 
         if (query.Category is not null)
         {
@@ -100,22 +101,22 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         return new CarPage(cars, total);
     }
 
-    public async Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(string tenantId, CancellationToken cancellationToken)
     {
         var sql = $"""
             SELECT c.*, {PrimaryImage} AS image
             FROM cars c
-            WHERE c.is_available = true AND c.is_featured = true
+            WHERE c.tenant_id = @tenantId AND c.is_available = true AND c.is_featured = true
             ORDER BY c.sort_order ASC
             LIMIT 6
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var cars = await connection.QueryAsync<CarSummary>(new CommandDefinition(sql, cancellationToken: cancellationToken));
+        var cars = await connection.QueryAsync<CarSummary>(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
         return cars.AsList();
     }
 
-    public async Task<Car?> GetBySlugAsync(string slug, CancellationToken cancellationToken)
+    public async Task<Car?> GetBySlugAsync(string tenantId, string slug, CancellationToken cancellationToken)
     {
         var carSql = $"""
             SELECT c.*,
@@ -123,13 +124,13 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
                    COUNT(rv.id) AS review_count
             FROM cars c
             {RatingJoins}
-            WHERE c.slug = @slug
+            WHERE c.tenant_id = @tenantId AND c.slug = @slug
             GROUP BY c.id
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         var car = await connection.QuerySingleOrDefaultAsync<Car>(
-            new CommandDefinition(carSql, new { slug }, cancellationToken: cancellationToken));
+            new CommandDefinition(carSql, new { tenantId, slug }, cancellationToken: cancellationToken));
         if (car is null)
         {
             return null;
@@ -137,31 +138,32 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
         const string detailsSql = """
             SELECT id, url, alt_text, is_primary, sort_order
-            FROM car_images WHERE car_id = @id ORDER BY sort_order;
+            FROM car_images WHERE tenant_id = @tenantId AND car_id = @id ORDER BY sort_order;
 
             SELECT rv.*, u.first_name, u.last_name
             FROM reviews rv JOIN users u ON u.id = rv.user_id
-            WHERE rv.reservation_id IN (SELECT id FROM reservations WHERE car_id = @id)
+            WHERE rv.tenant_id = @tenantId
+              AND rv.reservation_id IN (SELECT id FROM reservations WHERE tenant_id = @tenantId AND car_id = @id)
               AND rv.is_approved = true
             ORDER BY rv.created_at DESC LIMIT 10;
             """;
 
         await using var details = await connection.QueryMultipleAsync(
-            new CommandDefinition(detailsSql, new { id = car.Id }, cancellationToken: cancellationToken));
+            new CommandDefinition(detailsSql, new { tenantId, id = car.Id }, cancellationToken: cancellationToken));
         var images = (await details.ReadAsync<CarImage>()).AsList();
         var reviews = (await details.ReadAsync<CarReview>()).AsList();
 
         return car with { Images = images, Reviews = reviews };
     }
 
-    public async Task<bool?> IsAvailableAsync(string carId, BookingPeriod period, CancellationToken cancellationToken)
+    public async Task<bool?> IsAvailableAsync(string tenantId, string carId, BookingPeriod period, CancellationToken cancellationToken)
     {
         const string sql = """
-            SELECT is_available FROM cars WHERE id = @carId;
+            SELECT is_available FROM cars WHERE tenant_id = @tenantId AND id = @carId;
 
             SELECT EXISTS (
                 SELECT 1 FROM reservations
-                WHERE car_id = @carId
+                WHERE tenant_id = @tenantId AND car_id = @carId
                   AND status IN @statuses
                   AND pickup_date < @dropoff AND dropoff_date > @pickup
             );
@@ -170,7 +172,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition(
             sql,
-            new { carId, statuses = OccupyingStatuses, pickup = period.Pickup, dropoff = period.Dropoff },
+            new { tenantId, carId, statuses = OccupyingStatuses, pickup = period.Pickup, dropoff = period.Dropoff },
             cancellationToken: cancellationToken));
 
         var isAvailable = await results.ReadSingleOrDefaultAsync<bool?>();
@@ -183,18 +185,18 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         return isAvailable.Value && !hasOverlap;
     }
 
-    public async Task<IReadOnlyList<BlockedPeriod>> ListBlockedPeriodsAsync(string carId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<BlockedPeriod>> ListBlockedPeriodsAsync(string tenantId, string carId, CancellationToken cancellationToken)
     {
         const string sql = """
             SELECT pickup_date, dropoff_date FROM reservations
-            WHERE car_id = @carId AND status IN @statuses
+            WHERE tenant_id = @tenantId AND car_id = @carId AND status IN @statuses
             ORDER BY pickup_date
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<BlockedPeriod>(new CommandDefinition(
             sql,
-            new { carId, statuses = OccupyingStatuses },
+            new { tenantId, carId, statuses = OccupyingStatuses },
             cancellationToken: cancellationToken));
         return rows.AsList();
     }

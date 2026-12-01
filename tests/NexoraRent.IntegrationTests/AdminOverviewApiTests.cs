@@ -45,7 +45,7 @@ public class AdminOverviewApiTests(ApiFixture api)
         var body = await ReadAsync(await SendAsync(HttpMethod.Get, "/api/v1/admin/dashboard", Staff));
 
         await using var db = await api.OpenDatabaseAsync();
-        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars WHERE is_available = true"), body.GetProperty("available_cars").GetInt32());
+        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars WHERE is_available = true AND tenant_id = (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1)"), body.GetProperty("available_cars").GetInt32());
         Assert.True(body.GetProperty("revenue_this_month").GetDecimal() >= 0);
         var statuses = body.GetProperty("status_distribution").EnumerateArray().ToList();
         Assert.Contains(statuses, s => s.GetProperty("status").GetString() == "confirmed" && s.GetProperty("count").GetInt32() >= 1);

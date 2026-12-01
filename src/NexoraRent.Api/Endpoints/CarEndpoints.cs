@@ -1,3 +1,4 @@
+using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Reservations;
@@ -9,7 +10,7 @@ internal static class CarEndpoints
 {
     public static RouteGroupBuilder MapCarEndpoints(this RouteGroupBuilder api)
     {
-        var cars = api.MapGroup("/cars").WithTags("Cars");
+        var cars = api.MapGroup("/cars").WithTags("Cars").RequireStorefront();
 
         cars.MapGet("/", ListCars).WithName("ListCars");
         cars.MapGet("/featured", ListFeatured).WithName("ListFeaturedCars");
@@ -20,6 +21,7 @@ internal static class CarEndpoints
     }
 
     private static async Task<IResult> ListCars(
+        RequestTenant tenant,
         ICarRepository repository,
         CancellationToken cancellationToken,
         string? category = null,
@@ -33,19 +35,19 @@ internal static class CarEndpoints
         string? limit = null)
     {
         var query = CarListQuery.FromRaw(category, fuel, transmission, price_min, price_max, search, sort, page, limit);
-        var result = await repository.ListAsync(query, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, query, cancellationToken);
         return Results.Ok(new { cars = result.Cars, total = result.Total, page = query.Page, limit = query.Limit });
     }
 
-    private static async Task<IResult> ListFeatured(ICarRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> ListFeatured(RequestTenant tenant, ICarRepository repository, CancellationToken cancellationToken)
     {
-        var cars = await repository.ListFeaturedAsync(cancellationToken);
+        var cars = await repository.ListFeaturedAsync(tenant.Id, cancellationToken);
         return Results.Ok(new { cars });
     }
 
-    private static async Task<IResult> GetBySlug(string slug, ICarRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> GetBySlug(string slug, RequestTenant tenant, ICarRepository repository, CancellationToken cancellationToken)
     {
-        var car = await repository.GetBySlugAsync(slug, cancellationToken);
+        var car = await repository.GetBySlugAsync(tenant.Id, slug, cancellationToken);
         return car is null
             ? ErrorHandling.Error(StatusCodes.Status404NotFound, "Car not found")
             : Results.Ok(new { car });
@@ -53,6 +55,7 @@ internal static class CarEndpoints
 
     private static async Task<IResult> GetAvailability(
         string id,
+        RequestTenant tenant,
         ICarRepository repository,
         CancellationToken cancellationToken,
         string? pickup_date = null,
@@ -68,13 +71,13 @@ internal static class CarEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, BookingPeriod.InvalidMessage);
         }
 
-        var isAvailable = await repository.IsAvailableAsync(id, period, cancellationToken);
+        var isAvailable = await repository.IsAvailableAsync(tenant.Id, id, period, cancellationToken);
         if (isAvailable is null)
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, "Car not found");
         }
 
-        var blocked = await repository.ListBlockedPeriodsAsync(id, cancellationToken);
+        var blocked = await repository.ListBlockedPeriodsAsync(tenant.Id, id, cancellationToken);
         return Results.Ok(new { is_available = isAvailable.Value, blocked_dates = blocked });
     }
 }

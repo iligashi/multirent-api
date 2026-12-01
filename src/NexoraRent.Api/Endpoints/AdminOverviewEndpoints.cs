@@ -32,37 +32,37 @@ internal static class AdminOverviewEndpoints
         return api;
     }
 
-    private static async Task<IResult> DashboardAsync(IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(await repository.DashboardAsync(cancellationToken));
+    private static async Task<IResult> DashboardAsync(RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(await repository.DashboardAsync(tenant.Id, cancellationToken));
 
-    private static async Task<IResult> RevenueAsync(string? period, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(await repository.RevenueAsync(RevenuePeriods.Interval(period), cancellationToken));
+    private static async Task<IResult> RevenueAsync(string? period, RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(await repository.RevenueAsync(tenant.Id, RevenuePeriods.Interval(period), cancellationToken));
 
     private static async Task<IResult> ListCustomersAsync(
-        string? search, string? page, string? limit, IAdminOverviewRepository repository, CancellationToken cancellationToken)
+        string? search, string? page, string? limit, RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var customers = await repository.ListCustomersAsync(string.IsNullOrEmpty(search) ? null : search, paging, cancellationToken);
+        var customers = await repository.ListCustomersAsync(tenant.Id, string.IsNullOrEmpty(search) ? null : search, paging, cancellationToken);
         return Results.Ok(new { customers });
     }
 
-    private static async Task<IResult> GetCustomerAsync(string id, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
-        await repository.GetCustomerAsync(id, cancellationToken) is { } customer
+    private static async Task<IResult> GetCustomerAsync(string id, RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
+        await repository.GetCustomerAsync(tenant.Id, id, cancellationToken) is { } customer
             ? Results.Ok(new { customer })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, "Customer not found");
 
-    private static async Task<IResult> ListMessagesAsync(IContactMessageRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { messages = await repository.ListAsync(cancellationToken) });
+    private static async Task<IResult> ListMessagesAsync(RequestTenant tenant, IContactMessageRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { messages = await repository.ListAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> MarkMessageReadAsync(string id, IContactMessageRepository repository, CancellationToken cancellationToken) =>
-        await repository.MarkReadAsync(id, cancellationToken)
+    private static async Task<IResult> MarkMessageReadAsync(string id, RequestTenant tenant, IContactMessageRepository repository, CancellationToken cancellationToken) =>
+        await repository.MarkReadAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Marked as read" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, "Message not found");
 
-    private static async Task<IResult> ListSettingsAsync(ISettingsRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { settings = await repository.ListAsync(cancellationToken) });
+    private static async Task<IResult> ListSettingsAsync(RequestTenant tenant, ISettingsRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { settings = await repository.ListAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> SaveSettingsAsync(HttpContext context, ISettingsRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> SaveSettingsAsync(HttpContext context, RequestTenant tenant, ISettingsRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -76,7 +76,7 @@ internal static class AdminOverviewEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        await repository.SaveAsync(settings, cancellationToken);
+        await repository.SaveAsync(tenant.Id, settings, cancellationToken);
         return Results.Ok(new { message = "Settings updated" });
     }
 }

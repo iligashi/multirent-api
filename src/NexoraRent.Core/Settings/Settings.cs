@@ -97,8 +97,8 @@ public static class SettingsRequest
 public interface ISettingsRepository
 {
     /// <summary>Every setting, its value as the stored JSON text, in key order.</summary>
-    Task<IReadOnlyDictionary<string, string>> ListAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<string, string>> ListAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>Adds or replaces every setting, in one transaction.</summary>
-    Task SaveAsync(IReadOnlyList<SettingValue> settings, CancellationToken cancellationToken);
+    Task SaveAsync(string tenantId, IReadOnlyList<SettingValue> settings, CancellationToken cancellationToken);
 }

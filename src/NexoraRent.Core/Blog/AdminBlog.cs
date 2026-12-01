@@ -114,13 +114,13 @@ public static class AdminBlogRequest
 public interface IAdminBlogRepository
 {
     /// <summary>Every post, drafts too, newest first.</summary>
-    Task<IReadOnlyList<BlogPost>> ListAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<BlogPost>> ListAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<BlogWrite> CreateAsync(NewBlogPost post, string authorId, CancellationToken cancellationToken);
+    Task<BlogWrite> CreateAsync(string tenantId, NewBlogPost post, string authorId, CancellationToken cancellationToken);
 
-    Task<BlogWrite> UpdateAsync(string id, BlogPostChanges changes, CancellationToken cancellationToken);
+    Task<BlogWrite> UpdateAsync(string tenantId, string id, BlogPostChanges changes, CancellationToken cancellationToken);
 
-    Task<bool> ExistsAsync(string id, CancellationToken cancellationToken);
+    Task<bool> ExistsAsync(string tenantId, string id, CancellationToken cancellationToken);
 
-    Task<bool> DeleteAsync(string id, CancellationToken cancellationToken);
+    Task<bool> DeleteAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

@@ -28,8 +28,8 @@ public sealed record BlogPage(IReadOnlyList<BlogPost> Posts, int Total);
 public interface IBlogRepository
 {
     /// <summary>Published posts, newest first.</summary>
-    Task<BlogPage> ListPublishedAsync(Paging paging, CancellationToken cancellationToken);
+    Task<BlogPage> ListPublishedAsync(string tenantId, Paging paging, CancellationToken cancellationToken);
 
     /// <summary>A published post by slug, or null.</summary>
-    Task<BlogPost?> GetPublishedBySlugAsync(string slug, CancellationToken cancellationToken);
+    Task<BlogPost?> GetPublishedBySlugAsync(string tenantId, string slug, CancellationToken cancellationToken);
 }

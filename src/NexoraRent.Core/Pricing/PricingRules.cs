@@ -105,19 +105,19 @@ public sealed record DynamicPriceInputs(
 /// <summary>Mirrors <c>server/src/routes/admin.pricing.routes.js</c>.</summary>
 public interface IPricingRepository
 {
-    Task<IReadOnlyList<PricingRuleWithCar>> ListRulesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<PricingRuleWithCar>> ListRulesAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<PricingRuleWrite> CreateRuleAsync(NewPricingRule rule, CancellationToken cancellationToken);
+    Task<PricingRuleWrite> CreateRuleAsync(string tenantId, NewPricingRule rule, CancellationToken cancellationToken);
 
-    Task<PricingRuleWrite> UpdateRuleAsync(string id, PricingRuleChanges changes, CancellationToken cancellationToken);
+    Task<PricingRuleWrite> UpdateRuleAsync(string tenantId, string id, PricingRuleChanges changes, CancellationToken cancellationToken);
 
-    Task DeleteRuleAsync(string id, CancellationToken cancellationToken);
+    Task DeleteRuleAsync(string tenantId, string id, CancellationToken cancellationToken);
 
     /// <param name="day">Compared with the reservation dates as given, like Express does.</param>
-    Task<DemandCounts> CountDemandAsync(string day, CancellationToken cancellationToken);
+    Task<DemandCounts> CountDemandAsync(string tenantId, string day, CancellationToken cancellationToken);
 
     /// <summary>Null when there is no car with that id.</summary>
     /// <param name="pickupDate">As given in the query string; MySQL compares it with the rule dates.</param>
     /// <param name="dropoffDate">As given in the query string.</param>
-    Task<DynamicPriceInputs?> LoadPriceInputsAsync(string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken);
+    Task<DynamicPriceInputs?> LoadPriceInputsAsync(string tenantId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken);
 }

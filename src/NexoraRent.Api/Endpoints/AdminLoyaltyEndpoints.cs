@@ -30,16 +30,16 @@ internal static class AdminLoyaltyEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListAccountsAsync(ILoyaltyRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { accounts = await repository.ListAccountsAsync(cancellationToken) });
+    private static async Task<IResult> ListAccountsAsync(RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { accounts = await repository.ListAccountsAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> GetAccountAsync(string id, ILoyaltyRepository repository, CancellationToken cancellationToken) =>
-        await repository.GetAccountAsync(id, cancellationToken) is { } detail
+    private static async Task<IResult> GetAccountAsync(string id, RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken) =>
+        await repository.GetAccountAsync(tenant.Id, id, cancellationToken) is { } detail
             ? Results.Ok(new { account = detail.Account, transactions = detail.Transactions })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, AccountNotFound);
 
     private static async Task<IResult> AdjustPointsAsync(
-        string id, HttpContext context, ILoyaltyRepository repository, CancellationToken cancellationToken)
+        string id, HttpContext context, RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -53,7 +53,7 @@ internal static class AdminLoyaltyEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.AdjustPointsAsync(id, adjustment, cancellationToken);
+        var result = await repository.AdjustPointsAsync(tenant.Id, id, adjustment, cancellationToken);
         return result.Status switch
         {
             PointsAdjustmentStatus.NotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, AccountNotFound),
@@ -62,10 +62,10 @@ internal static class AdminLoyaltyEndpoints
         };
     }
 
-    private static async Task<IResult> ListRewardsAsync(ILoyaltyRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { rewards = await repository.ListRewardsAsync(cancellationToken) });
+    private static async Task<IResult> ListRewardsAsync(RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { rewards = await repository.ListRewardsAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> CreateRewardAsync(HttpContext context, ILoyaltyRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateRewardAsync(HttpContext context, RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -79,12 +79,12 @@ internal static class AdminLoyaltyEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var created = await repository.CreateRewardAsync(reward, cancellationToken);
+        var created = await repository.CreateRewardAsync(tenant.Id, reward, cancellationToken);
         return Results.Json(new { reward = created }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdateRewardAsync(
-        string id, HttpContext context, ILoyaltyRepository repository, CancellationToken cancellationToken)
+        string id, HttpContext context, RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -99,15 +99,15 @@ internal static class AdminLoyaltyEndpoints
         }
 
         // Express answers 200 with `{}` for a missing reward; a 404 tells the client it is gone.
-        return await repository.UpdateRewardAsync(id, changes, cancellationToken) is { } reward
+        return await repository.UpdateRewardAsync(tenant.Id, id, changes, cancellationToken) is { } reward
             ? Results.Ok(new { reward })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, RewardNotFound);
     }
 
     // Express answers 200 whether or not the reward existed; kept so a repeated delete is harmless.
-    private static async Task<IResult> DeleteRewardAsync(string id, ILoyaltyRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteRewardAsync(string id, RequestTenant tenant, ILoyaltyRepository repository, CancellationToken cancellationToken)
     {
-        await repository.DeleteRewardAsync(id, cancellationToken);
+        await repository.DeleteRewardAsync(tenant.Id, id, cancellationToken);
         return Results.Ok(new { message = "Reward deleted" });
     }
 

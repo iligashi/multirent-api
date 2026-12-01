@@ -128,13 +128,13 @@ public interface IReservationRepository
     /// (<c>nexorarent:reservation:{carId}</c>) so the two APIs never double-book.
     /// </summary>
     /// <exception cref="ReservationException">A booking rule is broken.</exception>
-    Task<Reservation> CreateAsync(NewReservation reservation, string? userId, CancellationToken cancellationToken);
+    Task<Reservation> CreateAsync(string tenantId, NewReservation reservation, string? userId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<ReservationListItem>> ListForUserAsync(string userId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ReservationListItem>> ListForUserAsync(string tenantId, string userId, CancellationToken cancellationToken);
 
     /// <summary>The reservation if it belongs to the user, or any reservation for admin roles.</summary>
-    Task<ReservationDetail?> GetForUserAsync(string id, string userId, string role, CancellationToken cancellationToken);
+    Task<ReservationDetail?> GetForUserAsync(string tenantId, string id, string userId, string role, CancellationToken cancellationToken);
 
     /// <summary>Cancels a pending or confirmed reservation of the user and returns it, or null.</summary>
-    Task<Reservation?> CancelAsync(string id, string userId, CancellationToken cancellationToken);
+    Task<Reservation?> CancelAsync(string tenantId, string id, string userId, CancellationToken cancellationToken);
 }

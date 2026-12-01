@@ -18,18 +18,18 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
     private const string RecordWithCarFrom = $"""
         SELECT {RecordColumns}, c.brand AS car_brand, c.model AS car_model
         FROM maintenance_records mr
-        LEFT JOIN maintenance_types mt ON mt.id = mr.maintenance_type_id
-        LEFT JOIN cars c ON c.id = mr.car_id
+        LEFT JOIN maintenance_types mt ON mt.tenant_id = mr.tenant_id AND mt.id = mr.maintenance_type_id
+        LEFT JOIN cars c ON c.tenant_id = mr.tenant_id AND c.id = mr.car_id
         """;
 
-    public async Task<IReadOnlyList<MaintenanceType>> ListTypesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<MaintenanceType>> ListTypesAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return [.. await connection.QueryAsync<MaintenanceType>(new CommandDefinition(
-            $"SELECT {TypeColumns} FROM maintenance_types ORDER BY name, id", cancellationToken: cancellationToken))];
+            $"SELECT {TypeColumns} FROM maintenance_types WHERE tenant_id = @tenantId ORDER BY name, id", new { tenantId }, cancellationToken: cancellationToken))];
     }
 
-    public async Task<MaintenanceType> CreateTypeAsync(NewMaintenanceType type, CancellationToken cancellationToken)
+    public async Task<MaintenanceType> CreateTypeAsync(string tenantId, NewMaintenanceType type, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(type);
         var id = Guid.NewGuid().ToString();
@@ -37,24 +37,24 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO maintenance_types (id, name, description, interval_days, interval_km)
-            VALUES (@id, @Name, @Description, @IntervalDays, @IntervalKm)
+            INSERT INTO maintenance_types (id, tenant_id, name, description, interval_days, interval_km)
+            VALUES (@id, @tenantId, @Name, @Description, @IntervalDays, @IntervalKm)
             """,
-            new { id, type.Name, type.Description, type.IntervalDays, type.IntervalKm },
+            new { id, tenantId, type.Name, type.Description, type.IntervalDays, type.IntervalKm },
             cancellationToken: cancellationToken));
-        return (await GetTypeAsync(connection, id, cancellationToken))!;
+        return (await GetTypeAsync(connection, tenantId, id, cancellationToken))!;
     }
 
-    public async Task<bool> TypeExistsAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> TypeExistsAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return await ExistsAsync(connection, "maintenance_types", id, cancellationToken);
+        return await TenantReferences.MaintenanceTypeExistsAsync(connection, tenantId, id, cancellationToken);
     }
 
-    public async Task<MaintenanceType?> UpdateTypeAsync(string id, MaintenanceTypeChanges changes, CancellationToken cancellationToken)
+    public async Task<MaintenanceType?> UpdateTypeAsync(string tenantId, string id, MaintenanceTypeChanges changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        var update = new Update(id);
+        var update = new Update(tenantId, id);
         update.Set(changes.Name, "name");
         update.Set(changes.Description, "description");
         update.Set(changes.IntervalDays, "interval_days");
@@ -62,20 +62,20 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            $"UPDATE maintenance_types SET {update.Sql} WHERE id = @id", update.Parameters, cancellationToken: cancellationToken));
-        return await GetTypeAsync(connection, id, cancellationToken);
+            $"UPDATE maintenance_types SET {update.Sql} WHERE tenant_id = @tenantId AND id = @id", update.Parameters, cancellationToken: cancellationToken));
+        return await GetTypeAsync(connection, tenantId, id, cancellationToken);
     }
 
-    public async Task<MaintenanceRecordPage> ListRecordsAsync(string? carId, string? status, Paging paging, CancellationToken cancellationToken)
+    public async Task<MaintenanceRecordPage> ListRecordsAsync(string tenantId, string? carId, string? status, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paging);
 
         // Fixed conditions; only the values are parameters.
-        var conditions = new List<string>();
+        var conditions = new List<string> { "mr.tenant_id = @tenantId" };
         if (carId is not null) conditions.Add("mr.car_id = @carId");
         if (status is not null) conditions.Add("mr.status = @status");
-        var where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : "";
-        var parameters = new { carId, status, paging.Limit, paging.Offset };
+        var where = "WHERE " + string.Join(" AND ", conditions);
+        var parameters = new { tenantId, carId, status, paging.Limit, paging.Offset };
 
         await using var connection = await connections.OpenAsync(cancellationToken);
 
@@ -90,45 +90,54 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
         return new MaintenanceRecordPage([.. rows], total);
     }
 
-    public async Task<MaintenanceAlerts> AlertsAsync(CancellationToken cancellationToken)
+    public async Task<MaintenanceAlerts> AlertsAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var upcoming = await connection.QueryAsync<MaintenanceRecordWithCar>(new CommandDefinition(
             $"""
             {RecordWithCarFrom}
-            WHERE mr.next_due_date IS NOT NULL
+            WHERE mr.tenant_id = @tenantId
+              AND mr.next_due_date IS NOT NULL
               AND mr.next_due_date <= NOW() + INTERVAL 30 DAY
               AND mr.next_due_date > NOW()
               AND mr.status != 'completed'
             ORDER BY mr.next_due_date ASC, mr.id
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         var overdue = await connection.QueryAsync<MaintenanceRecordWithCar>(new CommandDefinition(
             $"""
             {RecordWithCarFrom}
-            WHERE mr.status = 'overdue'
-               OR (mr.next_due_date IS NOT NULL AND mr.next_due_date <= NOW() AND mr.status != 'completed')
+            WHERE mr.tenant_id = @tenantId
+              AND (mr.status = 'overdue'
+                OR (mr.next_due_date IS NOT NULL AND mr.next_due_date <= NOW() AND mr.status != 'completed'))
             ORDER BY mr.next_due_date ASC, mr.id
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         return new MaintenanceAlerts([.. upcoming], [.. overdue]);
     }
 
     public async Task<MaintenanceWrite<MaintenanceRecord>> CreateRecordAsync(
-        NewMaintenanceRecord record, string createdBy, CancellationToken cancellationToken)
+        string tenantId, NewMaintenanceRecord record, string createdBy, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
         var id = Guid.NewGuid().ToString();
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (await MissingReferenceAsync(connection, tenantId, record.CarId, record.MaintenanceTypeId, cancellationToken) is { } missing)
+        {
+            return new MaintenanceWrite<MaintenanceRecord>(missing);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO maintenance_records (id, car_id, maintenance_type_id, scheduled_date, notes, vendor, created_by)
-                VALUES (@id, @CarId, @MaintenanceTypeId, @ScheduledDate, @Notes, @Vendor, @createdBy)
+                INSERT INTO maintenance_records (id, tenant_id, car_id, maintenance_type_id, scheduled_date, notes, vendor, created_by)
+                VALUES (@id, @tenantId, @CarId, @MaintenanceTypeId, @ScheduledDate, @Notes, @Vendor, @createdBy)
                 """,
-                new { id, record.CarId, record.MaintenanceTypeId, ScheduledDate = ToDate(record.ScheduledDate), record.Notes, record.Vendor, createdBy },
+                new { id, tenantId, record.CarId, record.MaintenanceTypeId, ScheduledDate = ToDate(record.ScheduledDate), record.Notes, record.Vendor, createdBy },
                 cancellationToken: cancellationToken));
         }
         catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.NoReferencedRow2)
@@ -136,11 +145,11 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
             return new MaintenanceWrite<MaintenanceRecord>(MissingReference(exception));
         }
 
-        return new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.Saved, await GetRecordAsync(connection, null, id, cancellationToken));
+        return new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.Saved, await GetRecordAsync(connection, null, tenantId, id, cancellationToken));
     }
 
     public async Task<MaintenanceWrite<MaintenanceRecord>> UpdateRecordAsync(
-        string id, MaintenanceRecordChanges changes, CancellationToken cancellationToken)
+        string tenantId, string id, MaintenanceRecordChanges changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(changes);
 
@@ -148,17 +157,27 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
         var intervalDays = await connection.QuerySingleOrDefaultAsync<IntervalRow>(new CommandDefinition(
             """
             SELECT mt.interval_days AS IntervalDays FROM maintenance_records mr
-            LEFT JOIN maintenance_types mt ON mt.id = mr.maintenance_type_id
-            WHERE mr.id = @id
+            LEFT JOIN maintenance_types mt ON mt.tenant_id = mr.tenant_id AND mt.id = mr.maintenance_type_id
+            WHERE mr.tenant_id = @tenantId AND mr.id = @id
             """,
-            new { id },
+            new { tenantId, id },
             cancellationToken: cancellationToken));
         if (intervalDays is null)
         {
             return new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.NotFound);
         }
 
-        var update = new Update(id);
+        if (await MissingReferenceAsync(
+                connection,
+                tenantId,
+                changes.CarId.IsSet ? changes.CarId.Value : null,
+                changes.MaintenanceTypeId.IsSet ? changes.MaintenanceTypeId.Value : null,
+                cancellationToken) is { } missing)
+        {
+            return new MaintenanceWrite<MaintenanceRecord>(missing);
+        }
+
+        var update = new Update(tenantId, id);
         update.Set(changes.CarId, "car_id");
         update.Set(changes.MaintenanceTypeId, "maintenance_type_id");
         update.Set(changes.ScheduledDate, "scheduled_date", date => date is { } d ? ToDate(d) : null);
@@ -177,21 +196,21 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
-                $"UPDATE maintenance_records SET {update.Sql} WHERE id = @id", update.Parameters, cancellationToken: cancellationToken));
+                $"UPDATE maintenance_records SET {update.Sql} WHERE tenant_id = @tenantId AND id = @id", update.Parameters, cancellationToken: cancellationToken));
         }
         catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.NoReferencedRow2)
         {
             return new MaintenanceWrite<MaintenanceRecord>(MissingReference(exception));
         }
 
-        var record = await GetRecordAsync(connection, null, id, cancellationToken);
+        var record = await GetRecordAsync(connection, null, tenantId, id, cancellationToken);
         return record is null
             ? new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.NotFound)
             : new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.Saved, record);
     }
 
     public async Task<MaintenanceWrite<MaintenanceRecord>> CompleteRecordAsync(
-        string id, MaintenanceCompletion completion, string completedBy, CancellationToken cancellationToken)
+        string tenantId, string id, MaintenanceCompletion completion, string completedBy, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(completion);
 
@@ -205,11 +224,11 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
             SELECT mr.car_id AS CarId, mr.maintenance_type_id AS MaintenanceTypeId, mr.status AS Status,
                    mr.vendor AS Vendor, mt.interval_days AS IntervalDays
             FROM maintenance_records mr
-            LEFT JOIN maintenance_types mt ON mt.id = mr.maintenance_type_id
-            WHERE mr.id = @id
+            LEFT JOIN maintenance_types mt ON mt.tenant_id = mr.tenant_id AND mt.id = mr.maintenance_type_id
+            WHERE mr.tenant_id = @tenantId AND mr.id = @id
             FOR UPDATE
             """,
-            new { id },
+            new { tenantId, id },
             transaction,
             cancellationToken: cancellationToken));
         if (current is null)
@@ -222,25 +241,26 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
             return new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.AlreadyCompleted);
         }
 
-        var update = new Update(id);
+        var update = new Update(tenantId, id);
         update.SetRaw("status = 'completed'");
         update.Set(completion.Cost, "cost");
         update.Set(completion.MileageAtService, "mileage_at_service");
         update.SetCompleted(current.IntervalDays);
         await connection.ExecuteAsync(new CommandDefinition(
-            $"UPDATE maintenance_records SET {update.Sql} WHERE id = @id", update.Parameters, transaction, cancellationToken: cancellationToken));
+            $"UPDATE maintenance_records SET {update.Sql} WHERE tenant_id = @tenantId AND id = @id", update.Parameters, transaction, cancellationToken: cancellationToken));
 
         // `if (cost !== undefined && parseFloat(cost) > 0)`; the description names the type id, as in Express.
         if (completion.Cost is { IsSet: true, Value: > 0 } cost)
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO car_expenses (id, car_id, category, description, amount, expense_date, vendor, created_by)
-                VALUES (@expenseId, @CarId, 'repair', @description, @amount, CURDATE(), @Vendor, @completedBy)
+                INSERT INTO car_expenses (id, tenant_id, car_id, category, description, amount, expense_date, vendor, created_by)
+                VALUES (@expenseId, @tenantId, @CarId, 'repair', @description, @amount, CURDATE(), @Vendor, @completedBy)
                 """,
                 new
                 {
                     expenseId = Guid.NewGuid().ToString(),
+                    tenantId,
                     current.CarId,
                     description = $"Maintenance: {current.MaintenanceTypeId}",
                     amount = cost.Value,
@@ -251,15 +271,18 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
                 cancellationToken: cancellationToken));
         }
 
-        var record = await GetRecordAsync(connection, transaction, id, cancellationToken);
+        var record = await GetRecordAsync(connection, transaction, tenantId, id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new MaintenanceWrite<MaintenanceRecord>(MaintenanceWriteStatus.Saved, record);
     }
 
-    public async Task<bool> RecordExistsAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> RecordExistsAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return await ExistsAsync(connection, "maintenance_records", id, cancellationToken);
+        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM maintenance_records WHERE tenant_id = @tenantId AND id = @id",
+            new { tenantId, id },
+            cancellationToken: cancellationToken)) > 0;
     }
 
     /// <summary>Which foreign key failed; the message names the column.</summary>
@@ -268,36 +291,48 @@ public sealed class MaintenanceRepository(MySqlConnectionFactory connections) : 
             ? MaintenanceWriteStatus.TypeNotFound
             : MaintenanceWriteStatus.CarNotFound;
 
-    // The table name is one of two constants above, never request input.
-    private static async Task<bool> ExistsAsync(MySqlConnection connection, string table, string id, CancellationToken cancellationToken) =>
-        await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            $"SELECT COUNT(*) FROM {table} WHERE id = @id", new { id }, cancellationToken: cancellationToken)) > 0;
+    /// <summary>A car or type id from the request that is not one of the tenant's (checked in that order).</summary>
+    private static async Task<MaintenanceWriteStatus?> MissingReferenceAsync(
+        MySqlConnection connection, string tenantId, string? carId, string? typeId, CancellationToken cancellationToken)
+    {
+        if (carId is not null && !await TenantReferences.CarExistsAsync(connection, tenantId, carId, cancellationToken))
+        {
+            return MaintenanceWriteStatus.CarNotFound;
+        }
 
-    private static Task<MaintenanceType?> GetTypeAsync(MySqlConnection connection, string id, CancellationToken cancellationToken) =>
+        if (typeId is not null && !await TenantReferences.MaintenanceTypeExistsAsync(connection, tenantId, typeId, cancellationToken))
+        {
+            return MaintenanceWriteStatus.TypeNotFound;
+        }
+
+        return null;
+    }
+
+    private static Task<MaintenanceType?> GetTypeAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
         connection.QuerySingleOrDefaultAsync<MaintenanceType>(new CommandDefinition(
-            $"SELECT {TypeColumns} FROM maintenance_types WHERE id = @id", new { id }, cancellationToken: cancellationToken));
+            $"SELECT {TypeColumns} FROM maintenance_types WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
 
     private static Task<MaintenanceRecord?> GetRecordAsync(
-        MySqlConnection connection, MySqlTransaction? transaction, string id, CancellationToken cancellationToken) =>
+        MySqlConnection connection, MySqlTransaction? transaction, string tenantId, string id, CancellationToken cancellationToken) =>
         connection.QuerySingleOrDefaultAsync<MaintenanceRecord>(new CommandDefinition(
             $"""
             SELECT {RecordColumns}
             FROM maintenance_records mr
-            LEFT JOIN maintenance_types mt ON mt.id = mr.maintenance_type_id
-            WHERE mr.id = @id
+            LEFT JOIN maintenance_types mt ON mt.tenant_id = mr.tenant_id AND mt.id = mr.maintenance_type_id
+            WHERE mr.tenant_id = @tenantId AND mr.id = @id
             """,
-            new { id },
+            new { tenantId, id },
             transaction,
             cancellationToken: cancellationToken));
 
     private static DateTime ToDate(DateOnly date) => date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
     /// <summary>A SET clause built from fixed column names; only the values are parameters.</summary>
-    private sealed class Update(string id)
+    private sealed class Update(string tenantId, string id)
     {
         private readonly List<string> _sets = [];
 
-        public DynamicParameters Parameters { get; } = new(new { id });
+        public DynamicParameters Parameters { get; } = new(new { tenantId, id });
 
         public string Sql => string.Join(", ", _sets);
 

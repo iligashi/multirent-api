@@ -109,14 +109,14 @@ public sealed record CustomerProfile
 /// <summary>Mirrors the dashboard, revenue and customer routes of <c>server/src/routes/admin.routes.js</c>.</summary>
 public interface IAdminOverviewRepository
 {
-    Task<Dashboard> DashboardAsync(CancellationToken cancellationToken);
+    Task<Dashboard> DashboardAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <param name="interval">One of the intervals of <see cref="RevenuePeriods"/>.</param>
-    Task<RevenueReport> RevenueAsync(string interval, CancellationToken cancellationToken);
+    Task<RevenueReport> RevenueAsync(string tenantId, string interval, CancellationToken cancellationToken);
 
     /// <param name="search">Matched against the full name and the email; null lists everyone.</param>
-    Task<IReadOnlyList<CustomerSummary>> ListCustomersAsync(string? search, Paging paging, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CustomerSummary>> ListCustomersAsync(string tenantId, string? search, Paging paging, CancellationToken cancellationToken);
 
     /// <summary>A customer and their reservations, newest first; null when there is no such customer.</summary>
-    Task<CustomerProfile?> GetCustomerAsync(string id, CancellationToken cancellationToken);
+    Task<CustomerProfile?> GetCustomerAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

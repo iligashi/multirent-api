@@ -84,23 +84,23 @@ public sealed record NotificationSendResult(NotificationSendStatus Status, strin
 /// <summary>Mirrors <c>server/src/routes/admin.notifications.routes.js</c>.</summary>
 public interface INotificationRepository
 {
-    Task<IReadOnlyList<NotificationTemplate>> ListTemplatesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<NotificationTemplate>> ListTemplatesAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>Null when there is no such template.</summary>
-    Task<NotificationTemplate?> UpdateTemplateAsync(string id, NotificationTemplateChanges changes, CancellationToken cancellationToken);
+    Task<NotificationTemplate?> UpdateTemplateAsync(string tenantId, string id, NotificationTemplateChanges changes, CancellationToken cancellationToken);
 
     /// <param name="status">Compared with <c>notification_log.status</c>; null lists every entry.</param>
-    Task<NotificationLogPage> ListLogAsync(string? status, Paging paging, CancellationToken cancellationToken);
+    Task<NotificationLogPage> ListLogAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken);
 
-    Task<NotificationStats> StatsAsync(CancellationToken cancellationToken);
+    Task<NotificationStats> StatsAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>The active WhatsApp template body for a type, or null.</summary>
-    Task<string?> ActiveWhatsAppTemplateAsync(string type, CancellationToken cancellationToken);
+    Task<string?> ActiveWhatsAppTemplateAsync(string tenantId, string type, CancellationToken cancellationToken);
 
-    Task<ReservationNotificationData?> ReservationDataAsync(string reservationId, CancellationToken cancellationToken);
+    Task<ReservationNotificationData?> ReservationDataAsync(string tenantId, string reservationId, CancellationToken cancellationToken);
 
     /// <summary>Logs a WhatsApp message as sent and returns the log id.</summary>
-    Task<string> LogSentAsync(string type, string recipient, string? reservationId, string? userId, CancellationToken cancellationToken);
+    Task<string> LogSentAsync(string tenantId, string type, string recipient, string? reservationId, string? userId, CancellationToken cancellationToken);
 }
 
 /// <summary>Prepares WhatsApp messages; the admin page and reservation status changes both use it.</summary>
@@ -108,6 +108,6 @@ public interface INotificationSender
 {
     /// <param name="extraData">Template values that the reservation's values override.</param>
     Task<NotificationSendResult> SendAsync(
-        string type, string recipient, string? reservationId, string? userId,
+        string tenantId, string type, string recipient, string? reservationId, string? userId,
         IReadOnlyDictionary<string, string?>? extraData, CancellationToken cancellationToken);
 }

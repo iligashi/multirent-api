@@ -173,7 +173,7 @@ public class AdminMaintenanceApiTests(ApiFixture api)
     {
         var id = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
-        await db.ExecuteAsync("INSERT INTO maintenance_types (id, name, interval_days) VALUES (@id, @name, @intervalDays)", new { id, name = $"Test {id[..8]}", intervalDays });
+        await db.ExecuteAsync("INSERT INTO maintenance_types (id, tenant_id, name, interval_days) VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @name, @intervalDays)", new { id, name = $"Test {id[..8]}", intervalDays });
         return id;
     }
 
@@ -183,8 +183,8 @@ public class AdminMaintenanceApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO maintenance_records (id, car_id, maintenance_type_id, status, scheduled_date, next_due_date)
-            VALUES (@id, @car, @typeId, @status, @scheduledDate,
+            INSERT INTO maintenance_records (id, tenant_id, car_id, maintenance_type_id, status, scheduled_date, next_due_date)
+            VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @car, @typeId, @status, @scheduledDate,
                     CASE WHEN @nextDueInDays IS NULL THEN NULL ELSE DATE_ADD(CURDATE(), INTERVAL @nextDueInDays DAY) END)
             """,
             new { id, car = TestData.FiatId, typeId, status, scheduledDate, nextDueInDays });

@@ -209,7 +209,7 @@ public class AdminReservationApiTests(ApiFixture api)
         var calendar = (await ReadAsync(await SendAsync(HttpMethod.Get, "/api/v1/admin/reservations/calendar", Staff))).GetProperty("calendar").EnumerateArray().ToList();
 
         await using var db = await api.OpenDatabaseAsync();
-        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars"), calendar.Count);
+        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars WHERE tenant_id = (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1)"), calendar.Count);
         var bmw = calendar.Single(c => c.GetProperty("car_id").GetString() == TestData.BmwId);
         Assert.Equal("BMW X5", bmw.GetProperty("car_name").GetString());
         var bookings = bmw.GetProperty("reservations").EnumerateArray().ToList();
@@ -262,8 +262,8 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO reservations (id, reservation_no, user_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
-            VALUES (@id, @number, @userId, @carId, @pickup, @dropoff, @status, 2, 20.00, @totalPrice)
+            INSERT INTO reservations (id, tenant_id, reservation_no, user_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
+            VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @number, @userId, @carId, @pickup, @dropoff, @status, 2, 20.00, @totalPrice)
             """,
             new { id, number = $"T-{id[..8]}", userId, carId, pickup, dropoff, status, totalPrice });
         return id;
@@ -284,8 +284,8 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO notification_templates (id, type, channel, template_name, template_body, is_active)
-            VALUES (UUID(), @type, 'whatsapp', @type, @body, true)
+            INSERT INTO notification_templates (id, tenant_id, type, channel, template_name, template_body, is_active)
+            VALUES (UUID(), (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @type, 'whatsapp', @type, @body, true)
             ON DUPLICATE KEY UPDATE template_body = VALUES(template_body), is_active = true
             """,
             new { type, body });

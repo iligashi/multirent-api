@@ -9,16 +9,16 @@ namespace NexoraRent.Infrastructure.Reviews;
 public sealed class AdminReviewRepository(MySqlConnectionFactory connections) : IAdminReviewRepository
 {
     private const string SelectReview =
-        "SELECT id, user_id, reservation_id, rating, comment, is_approved, admin_reply, replied_at, created_at FROM reviews WHERE id = @id";
+        "SELECT id, user_id, reservation_id, rating, comment, is_approved, admin_reply, replied_at, created_at FROM reviews WHERE tenant_id = @tenantId AND id = @id";
 
-    public async Task<AdminReviewPage> ListAsync(ReviewStatusFilter status, Paging paging, CancellationToken cancellationToken)
+    public async Task<AdminReviewPage> ListAsync(string tenantId, ReviewStatusFilter status, Paging paging, CancellationToken cancellationToken)
     {
         // Fixed SQL per filter value; nothing from the request is put into the statement.
         var where = status switch
         {
-            ReviewStatusFilter.Pending => "WHERE rv.is_approved = false",
-            ReviewStatusFilter.Approved => "WHERE rv.is_approved = true",
-            _ => string.Empty,
+            ReviewStatusFilter.Pending => "WHERE rv.tenant_id = @tenantId AND rv.is_approved = false",
+            ReviewStatusFilter.Approved => "WHERE rv.tenant_id = @tenantId AND rv.is_approved = true",
+            _ => "WHERE rv.tenant_id = @tenantId",
         };
 
         await using var connection = await connections.OpenAsync(cancellationToken);
@@ -32,41 +32,41 @@ public sealed class AdminReviewRepository(MySqlConnectionFactory connections) : 
                    c.brand, c.model
             FROM reviews rv
             LEFT JOIN users u ON u.id = rv.user_id
-            LEFT JOIN reservations res ON res.id = rv.reservation_id
-            LEFT JOIN cars c ON c.id = res.car_id
+            LEFT JOIN reservations res ON res.tenant_id = rv.tenant_id AND res.id = rv.reservation_id
+            LEFT JOIN cars c ON c.tenant_id = res.tenant_id AND c.id = res.car_id
             {where}
             ORDER BY rv.created_at DESC
             LIMIT @Limit OFFSET @Offset
             """,
-            new { paging.Limit, paging.Offset }, cancellationToken: cancellationToken));
+            new { tenantId, paging.Limit, paging.Offset }, cancellationToken: cancellationToken));
 
         var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            $"SELECT COUNT(*) FROM reviews rv {where}", cancellationToken: cancellationToken));
+            $"SELECT COUNT(*) FROM reviews rv {where}", new { tenantId }, cancellationToken: cancellationToken));
 
         return new AdminReviewPage([.. reviews], total);
     }
 
-    public async Task<Review?> SetApprovedAsync(string id, bool approved, CancellationToken cancellationToken)
+    public async Task<Review?> SetApprovedAsync(string tenantId, string id, bool approved, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE reviews SET is_approved = @approved WHERE id = @id", new { id, approved }, cancellationToken: cancellationToken));
-        return await connection.QuerySingleOrDefaultAsync<Review>(new CommandDefinition(SelectReview, new { id }, cancellationToken: cancellationToken));
+            "UPDATE reviews SET is_approved = @approved WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id, approved }, cancellationToken: cancellationToken));
+        return await connection.QuerySingleOrDefaultAsync<Review>(new CommandDefinition(SelectReview, new { tenantId, id }, cancellationToken: cancellationToken));
     }
 
-    public async Task<Review?> ReplyAsync(string id, string reply, CancellationToken cancellationToken)
+    public async Task<Review?> ReplyAsync(string tenantId, string id, string reply, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE reviews SET admin_reply = @reply, replied_at = NOW() WHERE id = @id", new { id, reply }, cancellationToken: cancellationToken));
-        return await connection.QuerySingleOrDefaultAsync<Review>(new CommandDefinition(SelectReview, new { id }, cancellationToken: cancellationToken));
+            "UPDATE reviews SET admin_reply = @reply, replied_at = NOW() WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id, reply }, cancellationToken: cancellationToken));
+        return await connection.QuerySingleOrDefaultAsync<Review>(new CommandDefinition(SelectReview, new { tenantId, id }, cancellationToken: cancellationToken));
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var deleted = await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM reviews WHERE id = @id", new { id }, cancellationToken: cancellationToken));
+            "DELETE FROM reviews WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
         return deleted > 0;
     }
 }

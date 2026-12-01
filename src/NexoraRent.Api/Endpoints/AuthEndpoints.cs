@@ -25,7 +25,7 @@ internal static class AuthEndpoints
         auth.MapGet("/me", (HttpContext context) => Results.Ok(new { user = context.CurrentUser() }))
             .RequireAuthorization()
             .WithName("GetCurrentUser");
-        auth.MapGet("/me/loyalty", GetLoyaltyAsync).RequireAuthorization().WithName("GetLoyalty");
+        auth.MapGet("/me/loyalty", GetLoyaltyAsync).RequireAuthorization().RequireStorefront().WithName("GetLoyalty");
         auth.MapPut("/me", UpdateProfileAsync).RequireAuthorization().WithName("UpdateProfile");
 
         return api;
@@ -136,9 +136,9 @@ internal static class AuthEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> GetLoyaltyAsync(HttpContext context, IUserRepository users, CancellationToken cancellationToken)
+    private static async Task<IResult> GetLoyaltyAsync(HttpContext context, RequestTenant tenant, IUserRepository users, CancellationToken cancellationToken)
     {
-        var loyalty = await users.GetLoyaltyAsync(context.CurrentUser()!.Id, cancellationToken);
+        var loyalty = await users.GetLoyaltyAsync(tenant.Id, context.CurrentUser()!.Id, cancellationToken);
         return Results.Ok(loyalty ?? LoyaltySummary.Empty);
     }
 

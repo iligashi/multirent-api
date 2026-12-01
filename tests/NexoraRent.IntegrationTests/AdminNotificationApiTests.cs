@@ -134,8 +134,8 @@ public class AdminNotificationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO notification_templates (id, type, channel, template_name, template_body, is_active)
-            VALUES (UUID(), @type, 'whatsapp', @type, @body, @active)
+            INSERT INTO notification_templates (id, tenant_id, type, channel, template_name, template_body, is_active)
+            VALUES (UUID(), (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @type, 'whatsapp', @type, @body, @active)
             ON DUPLICATE KEY UPDATE template_body = VALUES(template_body), is_active = VALUES(is_active)
             """,
             new { type, body, active });

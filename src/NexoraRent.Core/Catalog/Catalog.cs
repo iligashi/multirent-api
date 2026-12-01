@@ -26,8 +26,8 @@ public sealed record Extra
 public interface ICatalogRepository
 {
     /// <summary>Active locations, ordered by name.</summary>
-    Task<IReadOnlyList<Location>> ListActiveLocationsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<Location>> ListActiveLocationsAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>Active extras, ordered by name.</summary>
-    Task<IReadOnlyList<Extra>> ListActiveExtrasAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<Extra>> ListActiveExtrasAsync(string tenantId, CancellationToken cancellationToken);
 }

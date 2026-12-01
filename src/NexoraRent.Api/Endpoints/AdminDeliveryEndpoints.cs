@@ -32,20 +32,20 @@ internal static class AdminDeliveryEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListAsync(string? status, string? page, string? limit, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(string? status, string? page, string? limit, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var result = await repository.ListAsync(string.IsNullOrEmpty(status) ? null : status, paging, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, string.IsNullOrEmpty(status) ? null : status, paging, cancellationToken);
         return Results.Ok(new { deliveries = result.Deliveries, total = result.Total });
     }
 
-    private static async Task<IResult> ListDriversAsync(IDeliveryRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { drivers = await repository.ListDriversAsync(cancellationToken) });
+    private static async Task<IResult> ListDriversAsync(RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { drivers = await repository.ListDriversAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> ListReservationsAsync(IDeliveryRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { reservations = await repository.ListReservationsAsync(cancellationToken) });
+    private static async Task<IResult> ListReservationsAsync(RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { reservations = await repository.ListReservationsAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -59,7 +59,7 @@ internal static class AdminDeliveryEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.CreateAsync(delivery, cancellationToken);
+        var result = await repository.CreateAsync(tenant.Id, delivery, cancellationToken);
         return result.Status switch
         {
             DeliveryWriteStatus.ReservationNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, "Reservation not found"),
@@ -68,7 +68,7 @@ internal static class AdminDeliveryEndpoints
         };
     }
 
-    private static async Task<IResult> UpdateStatusAsync(string id, HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateStatusAsync(string id, HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -82,12 +82,12 @@ internal static class AdminDeliveryEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, DeliveryRequest.InvalidStatusMessage);
         }
 
-        return await repository.UpdateStatusAsync(id, status, cancellationToken) is { } delivery
+        return await repository.UpdateStatusAsync(tenant.Id, id, status, cancellationToken) is { } delivery
             ? Results.Ok(new { delivery })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, DeliveryNotFound);
     }
 
-    private static async Task<IResult> AddLocationAsync(string id, HttpContext context, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> AddLocationAsync(string id, HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -101,17 +101,17 @@ internal static class AdminDeliveryEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return await repository.AddLocationAsync(id, location, cancellationToken)
+        return await repository.AddLocationAsync(tenant.Id, id, location, cancellationToken)
             ? Results.Ok(new { success = true })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, DeliveryNotFound);
     }
 
-    private static async Task<IResult> ListLocationsAsync(string id, IDeliveryRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { locations = await repository.ListLocationsAsync(id, LocationHistoryLimit, cancellationToken) });
+    private static async Task<IResult> ListLocationsAsync(string id, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { locations = await repository.ListLocationsAsync(tenant.Id, id, LocationHistoryLimit, cancellationToken) });
 
-    private static async Task<IResult> LatestLocationAsync(string id, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> LatestLocationAsync(string id, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
-        var latest = await repository.ListLocationsAsync(id, 1, cancellationToken);
+        var latest = await repository.ListLocationsAsync(tenant.Id, id, 1, cancellationToken);
         return Results.Ok(new { location = latest.Count > 0 ? latest[0] : null });
     }
 }
