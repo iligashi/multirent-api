@@ -100,12 +100,32 @@ public class StorefrontHostApiTests(ApiFixture api)
         }
         finally
         {
-            await db.ExecuteAsync("""
-                DELETE FROM tenant_domains WHERE tenant_id = @other;
-                DELETE FROM brands WHERE tenant_id = @other;
-                DELETE FROM legal_entities WHERE tenant_id = @other;
-                DELETE FROM tenants WHERE id = @other;
-                """, new { other });
+            await DeleteTenantAsync(db, other);
+        }
+    }
+
+    [Fact]
+    public async Task Signing_up_in_or_renewing_a_session_follows_the_same_host_rules()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var other = await CreateTenantAsync(db);
+        try
+        {
+            var host = await AddDomainAsync(db, other, verified: true);
+            foreach (var path in new[] { "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh" })
+            {
+                var otherStore = await PostAsync(path, host, ApiFixture.StorefrontEdgeKey);
+                Assert.Equal(HttpStatusCode.NotFound, otherStore.StatusCode);
+                Assert.Equal("This store is not available yet", await ErrorAsync(otherStore));
+
+                var forged = await PostAsync(path, host, "integration-edge-key-that-is-long-enough-00000");
+                Assert.Equal(HttpStatusCode.NotFound, forged.StatusCode);
+                Assert.Equal("Store not found", await ErrorAsync(forged));
+            }
+        }
+        finally
+        {
+            await DeleteTenantAsync(db, other);
         }
     }
 
@@ -157,6 +177,19 @@ public class StorefrontHostApiTests(ApiFixture api)
         return await api.CreateClient().SendAsync(request, Cancel);
     }
 
+    /// <summary>A POST as the edge sends it from a browser on the store: with Origin, an empty JSON body.</summary>
+    private async Task<HttpResponseMessage> PostAsync(string path, string host, string key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("Origin", ApiFixture.ClientOrigin);
+        request.Headers.TryAddWithoutValidation(StorefrontEdge.HostHeader, host);
+        request.Headers.TryAddWithoutValidation(StorefrontEdge.KeyHeader, key);
+        return await api.CreateClient().SendAsync(request, Cancel);
+    }
+
     private static async Task<string?> ErrorAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("error").GetString();
 
@@ -174,6 +207,14 @@ public class StorefrontHostApiTests(ApiFixture api)
             """, new { tenantId, host, verified });
         return host;
     }
+
+    private static async Task DeleteTenantAsync(MySqlConnection db, string id) =>
+        await db.ExecuteAsync("""
+            DELETE FROM tenant_domains WHERE tenant_id = @id;
+            DELETE FROM brands WHERE tenant_id = @id;
+            DELETE FROM legal_entities WHERE tenant_id = @id;
+            DELETE FROM tenants WHERE id = @id;
+            """, new { id });
 
     /// <summary>An active second tenant with a legal entity and a brand, created "later" than the initial one.</summary>
     private static async Task<string> CreateTenantAsync(MySqlConnection db)
