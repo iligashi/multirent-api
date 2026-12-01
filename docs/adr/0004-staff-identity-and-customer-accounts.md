@@ -69,8 +69,14 @@ Existing refresh sessions are revoked once at cutover.
    login, or answered 409 on a second sign-up; rows it writes for existing customers are
    linked by the backfill of the next `migrate`, or at that customer's takeover. From here the
    backfill only adds and links, it never copies `users` over an account.
-3. **Contract:** drop `user_id` from those tables and `users.role`; staff of other tenants and
-   other tenants' storefronts open up.
+3. **Contract**, in two releases, so the running release never loses a column it reads:
+   1. Code: a staff user's `role` in the API comes from their memberships (the most senior
+      standard role, for display only; access is always the request membership's permissions),
+      drivers are members holding a driver role, and every open company and its storefronts
+      can be used (the `IDataTenant` guards go; a request without a host still belongs to the
+      first tenant unless `STOREFRONT_REQUIRE_HOST` is set).
+   2. Migration: drop `user_id` from those tables and `users.role`, and the cutover-only code
+      (legacy takeover, the customer and membership syncs from `users.role`).
 
 ## Consequences
 

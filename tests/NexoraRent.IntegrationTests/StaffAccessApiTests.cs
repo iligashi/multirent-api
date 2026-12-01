@@ -83,11 +83,10 @@ public class StaffAccessApiTests(ApiFixture api)
 
             Assert.Equal(HttpStatusCode.OK, (await GetDashboardAsync(userId, initial)).StatusCode);
 
-            // A real membership, but repositories do not filter by tenant yet: only the tenant
-            // that owns the existing data may be used, or the second company would see its rows.
-            var notYet = await GetDashboardAsync(userId, second);
-            Assert.Equal(HttpStatusCode.Forbidden, notYet.StatusCode);
-            Assert.Equal("This company is not available yet", await ErrorAsync(notYet));
+            // Every company of a membership is open, and shows its own figures: the second has no cars.
+            var secondDashboard = await GetDashboardAsync(userId, second);
+            Assert.Equal(HttpStatusCode.OK, secondDashboard.StatusCode);
+            Assert.Equal(0, JsonDocument.Parse(await secondDashboard.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("available_cars").GetInt32());
 
             // A tenant the user is not a member of, or that does not exist.
             Assert.Equal(HttpStatusCode.Forbidden, (await GetDashboardAsync(userId, stranger)).StatusCode);

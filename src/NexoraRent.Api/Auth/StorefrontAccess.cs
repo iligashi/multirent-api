@@ -14,8 +14,6 @@ namespace NexoraRent.Api.Auth;
 /// </list>
 /// A customer's token works only in its own tenant's stores: 401 "Invalid token" in any other.
 /// <see cref="RequireCustomer"/> makes a route a customer's own (staff identities do not book).
-/// Transitional: a host of any other tenant than <see cref="IDataTenant"/> is a 404 too, until
-/// repositories serve every tenant.
 /// </summary>
 internal static class StorefrontAccess
 {
@@ -46,7 +44,6 @@ internal static class StorefrontAccess
             var http = context.HttpContext;
             var services = http.RequestServices;
             var edge = services.GetRequiredService<StorefrontEdge>();
-            var dataTenant = await services.GetRequiredService<IDataTenant>().IdAsync(http.RequestAborted);
 
             string? tenantId;
             if (http.Request.Headers.TryGetValue(StorefrontEdge.HostHeader, out var hosts))
@@ -60,11 +57,6 @@ internal static class StorefrontAccess
                     return StoreNotFound();
                 }
 
-                if (store.TenantId != dataTenant)
-                {
-                    return ErrorHandling.Error(StatusCodes.Status404NotFound, "This store is not available yet");
-                }
-
                 tenantId = store.TenantId;
             }
             else if (edge.RequireHost)
@@ -73,7 +65,7 @@ internal static class StorefrontAccess
             }
             else
             {
-                tenantId = dataTenant;
+                tenantId = await services.GetRequiredService<IDataTenant>().IdAsync(http.RequestAborted);
             }
 
             if (tenantId is null)

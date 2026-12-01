@@ -39,9 +39,10 @@ Three kinds of request, each resolved once by middleware into an immutable `Tena
   access and a closed storefront; the exact rules wait for §19 Q8.
 - Middleware runs before rate limiting, so limits can be keyed by tenant.
 
-**Rollout.** Until customers have an account per tenant (ADR 4), a resolved host of any tenant
-but the initial one is a 404 ("This store is not available yet"): one customer login would
-otherwise work in every store. A storefront request without `X-Nexora-Host` still belongs to the
+**Rollout.** Until customers had an account per tenant (ADR 4), a resolved host of any tenant
+but the initial one was a 404 ("This store is not available yet"): one customer login would
+otherwise have worked in every store. Since the contract step of ADR 4 every open tenant's
+verified hosts serve its store. A storefront request without `X-Nexora-Host` still belongs to the
 initial tenant, so the current site keeps working before the edge sends the header;
 `STOREFRONT_REQUIRE_HOST=true` turns that fallback off.
 
