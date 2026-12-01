@@ -11,7 +11,8 @@ namespace NexoraRent.Infrastructure.Migrations;
 /// <param name="TenantCreated">True when this run created the initial tenant.</param>
 /// <param name="RowsAssigned">Rows whose NULL <c>tenant_id</c> was set to the initial tenant.</param>
 /// <param name="MembershipsSynced">Memberships created or changed to match <c>users.role</c>.</param>
-public sealed record BackfillResult(string? TenantId, bool TenantCreated, int RowsAssigned, int MembershipsSynced);
+/// <param name="CustomerRowsSynced">Customer accounts added or synced and references linked (<see cref="CustomerAccountsBackfill"/>).</param>
+public sealed record BackfillResult(string? TenantId, bool TenantCreated, int RowsAssigned, int MembershipsSynced, int CustomerRowsSynced = 0);
 
 /// <summary>
 /// Step 2 of the tenancy rollout (docs/adr/0007-tenant-aware-keys.md, "backfill"). Run by
@@ -24,6 +25,8 @@ public sealed record BackfillResult(string? TenantId, bool TenantCreated, int Ro
 /// nothing is left to assign.</item>
 /// <item>While <c>users.role</c> exists, keeps each staff user's membership and role in step with it
 /// (<see cref="TenantRoles.FromLegacyUserRole"/>), so nobody gains or loses access.</item>
+/// <item>While <c>users.role</c> exists, keeps customer accounts in step with the customers in
+/// <c>users</c> (<see cref="CustomerAccountsBackfill"/>).</item>
 /// </list>
 /// With more than one tenant nothing is assigned: a NULL <c>tenant_id</c> then is a bug, and
 /// <see cref="CountUnassignedAsync"/> reports it instead of guessing an owner.
@@ -122,11 +125,15 @@ public static class TenancyBackfill
             while (batch == BatchSize);
         }
 
-        var synced = await HasLegacyRoleColumnAsync(connection, cancellationToken)
-            ? await RetryOnDeadlockAsync(() => SyncLegacyMembershipsAsync(connection, tenantId, cancellationToken), cancellationToken)
-            : 0;
+        var synced = 0;
+        var customers = 0;
+        if (await HasLegacyRoleColumnAsync(connection, cancellationToken))
+        {
+            synced = await RetryOnDeadlockAsync(() => SyncLegacyMembershipsAsync(connection, tenantId, cancellationToken), cancellationToken);
+            customers = await RetryOnDeadlockAsync(() => CustomerAccountsBackfill.RunAsync(connection, tenantId, cancellationToken), cancellationToken);
+        }
 
-        return new BackfillResult(tenantId, created, assigned, synced);
+        return new BackfillResult(tenantId, created, assigned, synced, customers);
     }
 
     /// <summary>Rows of each tenant-owned table that still have no tenant; empty when there are none.</summary>

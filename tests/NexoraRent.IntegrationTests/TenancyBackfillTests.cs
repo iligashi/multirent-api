@@ -131,6 +131,7 @@ public class TenancyBackfillTests(ApiFixture api)
 
         Assert.False(again.TenantCreated);
         Assert.Equal(0, again.MembershipsSynced);
+        Assert.Equal(0, again.CustomerRowsSynced);
         Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenants"));
     }
 

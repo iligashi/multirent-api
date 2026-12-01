@@ -45,6 +45,18 @@ password hashes move as they are, so customers keep their passwords. `staff`, `m
 that history moves to it ([data ownership map](../saas/data-ownership.md#existing-data-in-the-initial-tenant)).
 Existing refresh sessions are revoked once at cutover.
 
+**Rollout**, in the same expand → backfill → enforce/contract order as ADR 7:
+
+1. **Expand + backfill** (`009_customer_accounts_expand.sql`, `CustomerAccountsBackfill`):
+   nullable `customer_account_id` next to `user_id` in reservations, reviews, loyalty accounts
+   and the notification log; every `migrate` copies customers into `customer_accounts`, keeps
+   them in sync while the code still writes `users`, and links the references by email.
+2. **Cutover:** customer sign-up, login and sessions on `customer_accounts` with typed,
+   tenant-bound tokens; the repositories read and write `customer_account_id`. The backfill's
+   unlinked-row check must be empty first.
+3. **Contract:** drop `user_id` from those tables and `users.role`; staff of other tenants and
+   other tenants' storefronts open up.
+
 ## Consequences
 
 - Strong privacy between tenants and no cross-tenant account linking to get wrong.

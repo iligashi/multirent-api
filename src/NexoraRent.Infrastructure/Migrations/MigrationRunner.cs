@@ -161,7 +161,13 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
     private async Task<string> BackfillAsync(MySqlConnection connection, CancellationToken cancellationToken)
     {
         var backfill = await TenancyBackfill.RunAsync(connection, cancellationToken);
-        LogBackfill(backfill.TenantId ?? "(several tenants)", backfill.TenantCreated, backfill.RowsAssigned, backfill.MembershipsSynced);
+        LogBackfill(backfill.TenantId ?? "(several tenants)", backfill.TenantCreated, backfill.RowsAssigned, backfill.MembershipsSynced, backfill.CustomerRowsSynced);
+        var unlinked = await CustomerAccountsBackfill.CountUnlinkedAsync(connection, cancellationToken);
+        if (unlinked.Count > 0)
+        {
+            LogUnlinkedCustomers(string.Join(", ", unlinked.Select(table => $"{table.Key}={table.Value}")));
+        }
+
         var unassigned = await TenancyBackfill.CountUnassignedAsync(connection, cancellationToken);
         return string.Join(", ", unassigned.Select(table => $"{table.Key}={table.Value}"));
     }
@@ -190,8 +196,11 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
     [LoggerMessage(Level = LogLevel.Information, Message = "Migration {Name} applied")]
     private partial void LogApplied(string name);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Tenancy backfill: tenant {TenantId} (created: {Created}), {Rows} rows assigned, {Memberships} memberships synced")]
-    private partial void LogBackfill(string tenantId, bool created, int rows, int memberships);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Tenancy backfill: tenant {TenantId} (created: {Created}), {Rows} rows assigned, {Memberships} memberships synced, {Customers} customer rows synced")]
+    private partial void LogBackfill(string tenantId, bool created, int rows, int memberships, int customers);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Customer rows without a customer account: {Tables}")]
+    private partial void LogUnlinkedCustomers(string tables);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Rows without a tenant in a multi-tenant database: {Tables}")]
     private partial void LogUnassigned(string tables);
