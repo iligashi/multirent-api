@@ -35,8 +35,10 @@ Three kinds of request, each resolved once by middleware into an immutable `Tena
 - **Fail closed.** A tenant-owned endpoint without a resolved tenant returns 404 (storefront)
   or 403 (staff). Endpoint groups declare which kind they are; an endpoint that declares none
   fails a startup check, so nothing runs without a context by accident.
-- **Tenant status** is checked after resolution: `suspended` tenants get read-only staff
-  access and a closed storefront; the exact rules wait for §19 Q8.
+- **Tenant status** is checked after resolution: only `trial` and `active` tenants are served.
+  A `suspended` tenant has a closed storefront and no staff access
+  ([ADR 9](0009-platform-administration-and-support-access.md)); the rules for its confirmed
+  rentals wait for §19 Q8.
 - Middleware runs before rate limiting, so limits can be keyed by tenant.
 
 **Rollout.** Until customers had an account per tenant (ADR 4), a resolved host of any tenant

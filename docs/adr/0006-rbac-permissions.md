@@ -45,7 +45,7 @@ then checks the branch.
 **Platform roles are separate** (`platform_staff_assignments`: P0 owner, P1 security, SRE,
 billing; P2 support, sales, auditor). A platform role grants nothing inside a tenant;
 support access to tenant data is a time-boxed, audited support session (blueprint §4.6,
-designed in blueprint ADR-0011).
+[ADR 9](0009-platform-administration-and-support-access.md)).
 
 **Sensitive actions** (blueprint §4.5: refunds over a threshold, role grants, exports, domain
 changes, ownership transfer) need a recent re-authentication and, where marked, a second
