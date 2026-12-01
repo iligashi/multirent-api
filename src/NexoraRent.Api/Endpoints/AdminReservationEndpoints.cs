@@ -21,8 +21,8 @@ internal static partial class AdminReservationEndpoints
         var reservations = api.MapGroup("/admin/reservations").WithTags("Admin: reservations").RequireStaff(Permissions.ReservationsRead);
 
         reservations.MapGet("/", ListAsync).WithName("AdminListReservations");
-        reservations.MapGet("/calendar", async (IAdminReservationRepository repository, CancellationToken cancellationToken) =>
-                Results.Ok(new { calendar = await repository.CalendarAsync(cancellationToken) }))
+        reservations.MapGet("/calendar", async (RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken) =>
+                Results.Ok(new { calendar = await repository.CalendarAsync(tenant.Id, cancellationToken) }))
             .WithName("AdminReservationCalendar");
         reservations.MapPost("/", CreateAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminCreateReservation");
         reservations.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminUpdateReservationStatus");
@@ -33,7 +33,7 @@ internal static partial class AdminReservationEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        string? status, string? car_id, string? search, string? page, string? limit, IAdminReservationRepository repository, CancellationToken cancellationToken)
+        string? status, string? car_id, string? search, string? page, string? limit, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken)
     {
         // Express skips empty filters and the status "all".
         var filter = new AdminReservationFilter(
@@ -41,12 +41,12 @@ internal static partial class AdminReservationEndpoints
             string.IsNullOrEmpty(car_id) ? null : car_id,
             string.IsNullOrEmpty(search) ? null : search);
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var result = await repository.ListAsync(filter, paging, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, filter, paging, cancellationToken);
         return Results.Ok(new { reservations = result.Reservations, total = result.Total, page = paging.Page });
     }
 
     private static async Task<IResult> CreateAsync(
-        HttpContext context, IReservationRepository reservations, IAdminReservationRepository repository, CancellationToken cancellationToken)
+        HttpContext context, RequestTenant tenant, IReservationRepository reservations, IAdminReservationRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -63,8 +63,8 @@ internal static partial class AdminReservationEndpoints
         try
         {
             // Staff book for a customer as a guest booking: the customer's details, no account.
-            var created = await reservations.CreateAsync(request, userId: null, cancellationToken);
-            var reservation = await repository.GetCreatedAsync(created.Id, cancellationToken);
+            var created = await reservations.CreateAsync(tenant.Id, request, userId: null, cancellationToken);
+            var reservation = await repository.GetCreatedAsync(tenant.Id, created.Id, cancellationToken);
             return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
         }
         catch (ReservationException exception)
@@ -76,6 +76,7 @@ internal static partial class AdminReservationEndpoints
     private static async Task<IResult> UpdateStatusAsync(
         string id,
         HttpContext context,
+        RequestTenant tenant,
         IAdminReservationRepository repository,
         INotificationSender notifications,
         ILoggerFactory loggers,
@@ -102,7 +103,7 @@ internal static partial class AdminReservationEndpoints
         StatusChange change;
         try
         {
-            change = await repository.UpdateStatusAsync(id, status, adminNotes, cancellationToken);
+            change = await repository.UpdateStatusAsync(tenant.Id, id, status, adminNotes, cancellationToken);
         }
         catch (ReservationException exception)
         {
@@ -117,7 +118,7 @@ internal static partial class AdminReservationEndpoints
         var reservation = change.Reservation;
         if (!string.IsNullOrEmpty(reservation.CustomerPhone))
         {
-            await NotifyAsync(notifications, loggers.CreateLogger(typeof(AdminReservationEndpoints)), reservation, status, cancellationToken);
+            await NotifyAsync(notifications, loggers.CreateLogger(typeof(AdminReservationEndpoints)), tenant.Id, reservation, status, cancellationToken);
         }
 
         return Results.Ok(new { reservation });
@@ -125,18 +126,18 @@ internal static partial class AdminReservationEndpoints
 
     /// <summary>Logs the WhatsApp message for the change. As in Express, a failure here does not fail the change.</summary>
     private static async Task NotifyAsync(
-        INotificationSender notifications, ILogger logger, ReservationWithCustomer reservation, string status, CancellationToken cancellationToken)
+        INotificationSender notifications, ILogger logger, string tenantId, ReservationWithCustomer reservation, string status, CancellationToken cancellationToken)
     {
         try
         {
             if (status == "confirmed")
             {
-                await notifications.SendAsync("booking_confirmation", reservation.CustomerPhone!, reservation.Id, reservation.UserId, null, cancellationToken);
+                await notifications.SendAsync(tenantId, "booking_confirmation", reservation.CustomerPhone!, reservation.Id, reservation.UserId, null, cancellationToken);
             }
             else
             {
                 await notifications.SendAsync(
-                    "status_change", reservation.CustomerPhone!, reservation.Id, reservation.UserId,
+                    tenantId, "status_change", reservation.CustomerPhone!, reservation.Id, reservation.UserId,
                     new Dictionary<string, string?>(StringComparer.Ordinal) { ["status"] = status }, cancellationToken);
             }
         }
@@ -146,7 +147,7 @@ internal static partial class AdminReservationEndpoints
         }
     }
 
-    private static async Task<IResult> ExtendAsync(string id, HttpContext context, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> ExtendAsync(string id, HttpContext context, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -161,7 +162,7 @@ internal static partial class AdminReservationEndpoints
 
         try
         {
-            var (reservation, changes) = await repository.ExtendAsync(id, days, cancellationToken);
+            var (reservation, changes) = await repository.ExtendAsync(tenant.Id, id, days, cancellationToken);
             context.Items[AdminAuditMiddleware.ChangeSummaryItem] = changes;
             return Results.Ok(new { reservation });
         }
@@ -171,9 +172,9 @@ internal static partial class AdminReservationEndpoints
         }
     }
 
-    private static async Task<IResult> InvoiceAsync(string id, HttpContext context, IAdminReservationRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> InvoiceAsync(string id, HttpContext context, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken)
     {
-        if (await repository.GetInvoiceAsync(id, cancellationToken) is not { } invoice)
+        if (await repository.GetInvoiceAsync(tenant.Id, id, cancellationToken) is not { } invoice)
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found");
         }

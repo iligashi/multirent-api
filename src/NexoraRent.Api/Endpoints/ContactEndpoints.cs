@@ -1,3 +1,4 @@
+using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Messages;
 
@@ -9,6 +10,7 @@ internal static class ContactEndpoints
     public static RouteGroupBuilder MapContactEndpoints(this RouteGroupBuilder api)
     {
         api.MapPost("/contact", CreateAsync)
+            .RequireStorefront()
             .WithTags("Contact")
             .RequireRateLimiting(RateLimiting.ContactPolicy)
             .WithName("SendContactMessage");
@@ -16,7 +18,7 @@ internal static class ContactEndpoints
         return api;
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IContactMessageRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IContactMessageRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -30,7 +32,7 @@ internal static class ContactEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
-        var id = await repository.CreateAsync(message, cancellationToken);
+        var id = await repository.CreateAsync(tenant.Id, message, cancellationToken);
         return Results.Json(new { message = "Message sent successfully", id }, statusCode: StatusCodes.Status201Created);
     }
 }

@@ -25,10 +25,10 @@ internal static class AdminBlogEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListAsync(IAdminBlogRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { posts = await repository.ListAsync(cancellationToken) });
+    private static async Task<IResult> ListAsync(RequestTenant tenant, IAdminBlogRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { posts = await repository.ListAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IAdminBlogRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IAdminBlogRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -39,10 +39,10 @@ internal static class AdminBlogEndpoints
         var (post, error) = AdminBlogRequest.ReadNew(body);
         return post is null
             ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
-            : WriteResult(await repository.CreateAsync(post, context.CurrentUser()!.Id, cancellationToken), StatusCodes.Status201Created);
+            : WriteResult(await repository.CreateAsync(tenant.Id, post, context.CurrentUser()!.Id, cancellationToken), StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> UpdateAsync(string id, HttpContext context, IAdminBlogRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(string id, HttpContext context, RequestTenant tenant, IAdminBlogRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -54,16 +54,16 @@ internal static class AdminBlogEndpoints
         if (changes is null)
         {
             // A missing post is answered first, as Express would (it checks after its UPDATE).
-            return await repository.ExistsAsync(id, cancellationToken)
+            return await repository.ExistsAsync(tenant.Id, id, cancellationToken)
                 ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
                 : ErrorHandling.Error(StatusCodes.Status404NotFound, PostNotFound);
         }
 
-        return WriteResult(await repository.UpdateAsync(id, changes, cancellationToken), StatusCodes.Status200OK);
+        return WriteResult(await repository.UpdateAsync(tenant.Id, id, changes, cancellationToken), StatusCodes.Status200OK);
     }
 
-    private static async Task<IResult> DeleteAsync(string id, IAdminBlogRepository repository, CancellationToken cancellationToken) =>
-        await repository.DeleteAsync(id, cancellationToken)
+    private static async Task<IResult> DeleteAsync(string id, RequestTenant tenant, IAdminBlogRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeleteAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Post deleted" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, PostNotFound);
 

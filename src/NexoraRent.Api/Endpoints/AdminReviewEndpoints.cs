@@ -22,11 +22,11 @@ internal static class AdminReviewEndpoints
         var reviews = api.MapGroup("/admin/reviews").WithTags("Admin: reviews").RequireStaff(Permissions.ReviewsRead);
 
         reviews.MapGet("/", ListAsync).WithName("AdminListReviews");
-        reviews.MapPut("/{id}/approve", (string id, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
-                SetApprovedAsync(id, approved: true, repository, cancellationToken))
+        reviews.MapPut("/{id}/approve", (string id, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
+                SetApprovedAsync(id, approved: true, tenant, repository, cancellationToken))
             .RequirePermission(Permissions.ReviewsModerate).WithName("AdminApproveReview");
-        reviews.MapPut("/{id}/reject", (string id, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
-                SetApprovedAsync(id, approved: false, repository, cancellationToken))
+        reviews.MapPut("/{id}/reject", (string id, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
+                SetApprovedAsync(id, approved: false, tenant, repository, cancellationToken))
             .RequirePermission(Permissions.ReviewsModerate).WithName("AdminRejectReview");
         reviews.MapPut("/{id}/reply", ReplyAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminReplyToReview");
         reviews.MapDelete("/{id}", DeleteAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminDeleteReview");
@@ -35,7 +35,7 @@ internal static class AdminReviewEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        string? status, string? page, string? limit, IAdminReviewRepository repository, CancellationToken cancellationToken)
+        string? status, string? page, string? limit, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
         var filter = status switch
@@ -45,7 +45,7 @@ internal static class AdminReviewEndpoints
             _ => ReviewStatusFilter.All,
         };
 
-        var result = await repository.ListAsync(filter, paging, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, filter, paging, cancellationToken);
         return Results.Ok(new
         {
             reviews = result.Reviews,
@@ -59,13 +59,13 @@ internal static class AdminReviewEndpoints
         });
     }
 
-    private static async Task<IResult> SetApprovedAsync(string id, bool approved, IAdminReviewRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> SetApprovedAsync(string id, bool approved, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken)
     {
-        var review = await repository.SetApprovedAsync(id, approved, cancellationToken);
+        var review = await repository.SetApprovedAsync(tenant.Id, id, approved, cancellationToken);
         return review is null ? ErrorHandling.Error(StatusCodes.Status404NotFound, NotFound) : Results.Ok(new { review });
     }
 
-    private static async Task<IResult> ReplyAsync(string id, HttpContext context, IAdminReviewRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> ReplyAsync(string id, HttpContext context, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -83,12 +83,12 @@ internal static class AdminReviewEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, "admin_reply is required");
         }
 
-        var review = await repository.ReplyAsync(id, reply, cancellationToken);
+        var review = await repository.ReplyAsync(tenant.Id, id, reply, cancellationToken);
         return review is null ? ErrorHandling.Error(StatusCodes.Status404NotFound, NotFound) : Results.Ok(new { review });
     }
 
-    private static async Task<IResult> DeleteAsync(string id, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
-        await repository.DeleteAsync(id, cancellationToken)
+    private static async Task<IResult> DeleteAsync(string id, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeleteAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Review deleted" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, NotFound);
 }

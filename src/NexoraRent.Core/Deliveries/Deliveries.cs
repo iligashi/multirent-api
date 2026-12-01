@@ -160,21 +160,21 @@ public static class DeliveryRequest
 public interface IDeliveryRepository
 {
     /// <param name="status">Null lists every status.</param>
-    Task<DeliveryPage> ListAsync(string? status, Paging paging, CancellationToken cancellationToken);
+    Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DeliveryDriver>> ListDriversAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<DeliveryDriver>> ListDriversAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, CancellationToken cancellationToken);
 
-    /// <summary>Assigns a delivery; the driver must have one of <see cref="DeliveryValues.DriverRoles"/>.</summary>
-    Task<DeliveryWrite> CreateAsync(NewDelivery delivery, CancellationToken cancellationToken);
+    /// <summary>Assigns a delivery; the driver must have one of <see cref="DeliveryValues.DriverRoles"/> and an active membership in the tenant.</summary>
+    Task<DeliveryWrite> CreateAsync(string tenantId, NewDelivery delivery, CancellationToken cancellationToken);
 
     /// <summary>Sets the status, stamping <c>started_at</c> or <c>completed_at</c>; null when there is no such delivery.</summary>
-    Task<DeliveryWithDriverPhone?> UpdateStatusAsync(string id, string status, CancellationToken cancellationToken);
+    Task<DeliveryWithDriverPhone?> UpdateStatusAsync(string tenantId, string id, string status, CancellationToken cancellationToken);
 
     /// <summary>Records a position for the delivery's driver; false when there is no such delivery.</summary>
-    Task<bool> AddLocationAsync(string id, NewDriverLocation location, CancellationToken cancellationToken);
+    Task<bool> AddLocationAsync(string tenantId, string id, NewDriverLocation location, CancellationToken cancellationToken);
 
     /// <summary>The latest <paramref name="limit"/> positions, newest first.</summary>
-    Task<IReadOnlyList<DriverLocation>> ListLocationsAsync(string id, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DriverLocation>> ListLocationsAsync(string tenantId, string id, int limit, CancellationToken cancellationToken);
 }

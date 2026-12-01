@@ -32,13 +32,13 @@ public sealed record AdminReviewPage(IReadOnlyList<AdminReview> Reviews, int Tot
 /// <summary>Mirrors <c>server/src/routes/admin.reviews.routes.js</c>.</summary>
 public interface IAdminReviewRepository
 {
-    Task<AdminReviewPage> ListAsync(ReviewStatusFilter status, Paging paging, CancellationToken cancellationToken);
+    Task<AdminReviewPage> ListAsync(string tenantId, ReviewStatusFilter status, Paging paging, CancellationToken cancellationToken);
 
     /// <summary>Sets <c>is_approved</c> and returns the review, or null when there is none with that id.</summary>
-    Task<Review?> SetApprovedAsync(string id, bool approved, CancellationToken cancellationToken);
+    Task<Review?> SetApprovedAsync(string tenantId, string id, bool approved, CancellationToken cancellationToken);
 
-    Task<Review?> ReplyAsync(string id, string reply, CancellationToken cancellationToken);
+    Task<Review?> ReplyAsync(string tenantId, string id, string reply, CancellationToken cancellationToken);
 
     /// <summary>False when there is no review with that id.</summary>
-    Task<bool> DeleteAsync(string id, CancellationToken cancellationToken);
+    Task<bool> DeleteAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

@@ -120,7 +120,7 @@ public class AdminExpenseApiTests(ApiFixture api)
         var id = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO car_expenses (id, car_id, category, amount, expense_date) VALUES (@id, @car, @category, @amount, @date)",
+            "INSERT INTO car_expenses (id, tenant_id, car_id, category, amount, expense_date) VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @car, @category, @amount, @date)",
             new { id, car = TestData.SkodaId, category, amount, date });
         return id;
     }

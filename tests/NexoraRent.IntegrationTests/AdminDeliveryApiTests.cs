@@ -152,7 +152,7 @@ public class AdminDeliveryApiTests(ApiFixture api)
         var id = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO delivery_assignments (id, reservation_id, driver_id, type) VALUES (@id, @reservation, @driver, 'delivery')",
+            "INSERT INTO delivery_assignments (id, tenant_id, reservation_id, driver_id, type) VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @reservation, @driver, 'delivery')",
             new { id, reservation = TestData.CompletedUnreviewedId, driver = TestData.StaffId });
         return id;
     }
@@ -161,7 +161,7 @@ public class AdminDeliveryApiTests(ApiFixture api)
     {
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO driver_locations (id, driver_id, assignment_id, lat, lng, recorded_at) VALUES (UUID(), @driver, @assignmentId, @lat, 21, @recordedAt)",
+            "INSERT INTO driver_locations (id, tenant_id, driver_id, assignment_id, lat, lng, recorded_at) VALUES (UUID(), (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @driver, @assignmentId, @lat, 21, @recordedAt)",
             new { driver = TestData.StaffId, assignmentId, lat, recordedAt });
     }
 

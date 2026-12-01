@@ -204,30 +204,30 @@ public static class MaintenanceRequest
 /// <summary>Mirrors <c>server/src/routes/admin.maintenance.routes.js</c>.</summary>
 public interface IMaintenanceRepository
 {
-    Task<IReadOnlyList<MaintenanceType>> ListTypesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<MaintenanceType>> ListTypesAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<MaintenanceType> CreateTypeAsync(NewMaintenanceType type, CancellationToken cancellationToken);
+    Task<MaintenanceType> CreateTypeAsync(string tenantId, NewMaintenanceType type, CancellationToken cancellationToken);
 
-    Task<bool> TypeExistsAsync(string id, CancellationToken cancellationToken);
+    Task<bool> TypeExistsAsync(string tenantId, string id, CancellationToken cancellationToken);
 
-    Task<MaintenanceType?> UpdateTypeAsync(string id, MaintenanceTypeChanges changes, CancellationToken cancellationToken);
+    Task<MaintenanceType?> UpdateTypeAsync(string tenantId, string id, MaintenanceTypeChanges changes, CancellationToken cancellationToken);
 
     /// <param name="carId">Null lists every car.</param>
     /// <param name="status">Null lists every status.</param>
-    Task<MaintenanceRecordPage> ListRecordsAsync(string? carId, string? status, Paging paging, CancellationToken cancellationToken);
+    Task<MaintenanceRecordPage> ListRecordsAsync(string tenantId, string? carId, string? status, Paging paging, CancellationToken cancellationToken);
 
-    Task<MaintenanceAlerts> AlertsAsync(CancellationToken cancellationToken);
+    Task<MaintenanceAlerts> AlertsAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<MaintenanceWrite<MaintenanceRecord>> CreateRecordAsync(NewMaintenanceRecord record, string createdBy, CancellationToken cancellationToken);
+    Task<MaintenanceWrite<MaintenanceRecord>> CreateRecordAsync(string tenantId, NewMaintenanceRecord record, string createdBy, CancellationToken cancellationToken);
 
-    Task<MaintenanceWrite<MaintenanceRecord>> UpdateRecordAsync(string id, MaintenanceRecordChanges changes, CancellationToken cancellationToken);
+    Task<MaintenanceWrite<MaintenanceRecord>> UpdateRecordAsync(string tenantId, string id, MaintenanceRecordChanges changes, CancellationToken cancellationToken);
 
     /// <summary>
     /// Completes the record and, when a cost above 0 is given, records it as a repair expense, in
     /// one transaction.
     /// </summary>
-    Task<MaintenanceWrite<MaintenanceRecord>> CompleteRecordAsync(
+    Task<MaintenanceWrite<MaintenanceRecord>> CompleteRecordAsync(string tenantId, 
         string id, MaintenanceCompletion completion, string completedBy, CancellationToken cancellationToken);
 
-    Task<bool> RecordExistsAsync(string id, CancellationToken cancellationToken);
+    Task<bool> RecordExistsAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

@@ -146,16 +146,16 @@ public static class ExpenseRequest
 /// <summary>Mirrors <c>server/src/routes/admin.expenses.routes.js</c>.</summary>
 public interface IExpenseRepository
 {
-    Task<CarExpensePage> ListAsync(ExpenseFilter filter, Paging paging, CancellationToken cancellationToken);
+    Task<CarExpensePage> ListAsync(string tenantId, ExpenseFilter filter, Paging paging, CancellationToken cancellationToken);
 
-    Task<ExpenseSummary> SummaryAsync(CancellationToken cancellationToken);
+    Task<ExpenseSummary> SummaryAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<bool> ExistsAsync(string id, CancellationToken cancellationToken);
+    Task<bool> ExistsAsync(string tenantId, string id, CancellationToken cancellationToken);
 
-    Task<ExpenseWrite> CreateAsync(NewCarExpense expense, string createdBy, CancellationToken cancellationToken);
+    Task<ExpenseWrite> CreateAsync(string tenantId, NewCarExpense expense, string createdBy, CancellationToken cancellationToken);
 
-    Task<ExpenseWrite> UpdateAsync(string id, CarExpenseChanges changes, CancellationToken cancellationToken);
+    Task<ExpenseWrite> UpdateAsync(string tenantId, string id, CarExpenseChanges changes, CancellationToken cancellationToken);
 
     /// <summary>False when there was no such expense.</summary>
-    Task<bool> DeleteAsync(string id, CancellationToken cancellationToken);
+    Task<bool> DeleteAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

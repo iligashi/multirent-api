@@ -59,11 +59,11 @@ public static class ContactRequest
 public interface IContactMessageRepository
 {
     /// <returns>The new message's id.</returns>
-    Task<string> CreateAsync(NewContactMessage message, CancellationToken cancellationToken);
+    Task<string> CreateAsync(string tenantId, NewContactMessage message, CancellationToken cancellationToken);
 
     /// <summary>Every message, newest first.</summary>
-    Task<IReadOnlyList<ContactMessage>> ListAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<ContactMessage>> ListAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <returns>False when there is no such message.</returns>
-    Task<bool> MarkReadAsync(string id, CancellationToken cancellationToken);
+    Task<bool> MarkReadAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

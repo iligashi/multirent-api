@@ -28,10 +28,10 @@ internal static class AdminPricingEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListRulesAsync(IPricingRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { rules = await repository.ListRulesAsync(cancellationToken) });
+    private static async Task<IResult> ListRulesAsync(RequestTenant tenant, IPricingRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { rules = await repository.ListRulesAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> CreateRuleAsync(HttpContext context, IPricingRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateRuleAsync(HttpContext context, RequestTenant tenant, IPricingRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -45,14 +45,14 @@ internal static class AdminPricingEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.CreateRuleAsync(rule, cancellationToken);
+        var result = await repository.CreateRuleAsync(tenant.Id, rule, cancellationToken);
         return result.Status == PricingRuleWriteStatus.CarNotFound
             ? ErrorHandling.Error(StatusCodes.Status400BadRequest, CarNotFound)
             : Results.Json(new { rule = result.Rule }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdateRuleAsync(
-        string id, HttpContext context, IPricingRepository repository, CancellationToken cancellationToken)
+        string id, HttpContext context, RequestTenant tenant, IPricingRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -66,7 +66,7 @@ internal static class AdminPricingEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.UpdateRuleAsync(id, changes, cancellationToken);
+        var result = await repository.UpdateRuleAsync(tenant.Id, id, changes, cancellationToken);
         return result.Status switch
         {
             PricingRuleWriteStatus.CarNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, CarNotFound),
@@ -76,18 +76,18 @@ internal static class AdminPricingEndpoints
     }
 
     // Express answers 200 whether or not the rule existed; kept so a repeated delete is harmless.
-    private static async Task<IResult> DeleteRuleAsync(string id, IPricingRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteRuleAsync(string id, RequestTenant tenant, IPricingRepository repository, CancellationToken cancellationToken)
     {
-        await repository.DeleteRuleAsync(id, cancellationToken);
+        await repository.DeleteRuleAsync(tenant.Id, id, cancellationToken);
         return Results.Ok(new { message = "Rule deleted" });
     }
 
     private static async Task<IResult> DemandAsync(
-        string? date, IPricingRepository repository, TimeProvider time, CancellationToken cancellationToken)
+        string? date, RequestTenant tenant, IPricingRepository repository, TimeProvider time, CancellationToken cancellationToken)
     {
         // `date || new Date().toISOString().slice(0, 10)`: today in UTC.
         var targetDate = string.IsNullOrEmpty(date) ? time.GetUtcNow().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : date;
-        var counts = await repository.CountDemandAsync(targetDate, cancellationToken);
+        var counts = await repository.CountDemandAsync(tenant.Id, targetDate, cancellationToken);
 
         // `parseInt(count) || 1`: with no available cars Express reports 1, so the percentage stays finite.
         var total = counts.AvailableCars == 0 ? 1 : counts.AvailableCars;
@@ -102,7 +102,7 @@ internal static class AdminPricingEndpoints
 
     private static async Task<IResult> CalculateAsync(
         string? car_id, string? pickup_date, string? dropoff_date,
-        IPricingRepository repository, TimeProvider time, CancellationToken cancellationToken)
+        RequestTenant tenant, IPricingRepository repository, TimeProvider time, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(car_id) || string.IsNullOrEmpty(pickup_date) || string.IsNullOrEmpty(dropoff_date))
         {
@@ -115,7 +115,7 @@ internal static class AdminPricingEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, "pickup_date and dropoff_date must be dates");
         }
 
-        var inputs = await repository.LoadPriceInputsAsync(car_id, pickup_date, dropoff_date, cancellationToken);
+        var inputs = await repository.LoadPriceInputsAsync(tenant.Id, car_id, pickup_date, dropoff_date, cancellationToken);
         return inputs is null
             ? ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound)
             : Results.Ok(DynamicPricing.Calculate(inputs, pickup, dropoff, time.GetUtcNow()));

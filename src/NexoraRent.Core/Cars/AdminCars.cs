@@ -306,27 +306,27 @@ public static class AdminCarRequest
 public interface IAdminCarRepository
 {
     /// <summary>The car with its images, or null.</summary>
-    Task<AdminCar?> GetAsync(string id, CancellationToken cancellationToken);
+    Task<AdminCar?> GetAsync(string tenantId, string id, CancellationToken cancellationToken);
 
-    Task<CarWrite> CreateAsync(NewCar car, CancellationToken cancellationToken);
+    Task<CarWrite> CreateAsync(string tenantId, NewCar car, CancellationToken cancellationToken);
 
-    Task<CarWrite> UpdateAsync(string id, CarChanges changes, CancellationToken cancellationToken);
+    Task<CarWrite> UpdateAsync(string tenantId, string id, CarChanges changes, CancellationToken cancellationToken);
 
-    Task<bool> ExistsAsync(string id, CancellationToken cancellationToken);
+    Task<bool> ExistsAsync(string tenantId, string id, CancellationToken cancellationToken);
 
     /// <summary>Sets <c>is_available = false</c>. False when there is no such car.</summary>
-    Task<bool> DeactivateAsync(string id, CancellationToken cancellationToken);
+    Task<bool> DeactivateAsync(string tenantId, string id, CancellationToken cancellationToken);
 
-    Task<CarAvailability?> ToggleAsync(string id, CancellationToken cancellationToken);
+    Task<CarAvailability?> ToggleAsync(string tenantId, string id, CancellationToken cancellationToken);
 
     /// <summary>Adds the image last in the gallery. Null when there is no such car.</summary>
-    Task<AdminCarImage?> AddImageAsync(string carId, NewCarImage image, CancellationToken cancellationToken);
+    Task<AdminCarImage?> AddImageAsync(string tenantId, string carId, NewCarImage image, CancellationToken cancellationToken);
 
     /// <summary>
     /// Adds uploaded images after the gallery, in one transaction; the first is primary when the
     /// car had none. Null when there is no such car.
     /// </summary>
-    Task<IReadOnlyList<AdminCarImage>?> AddUploadedImagesAsync(string carId, IReadOnlyList<string> urls, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AdminCarImage>?> AddUploadedImagesAsync(string tenantId, string carId, IReadOnlyList<string> urls, CancellationToken cancellationToken);
 
-    Task<bool> DeleteImageAsync(string carId, string imageId, CancellationToken cancellationToken);
+    Task<bool> DeleteImageAsync(string tenantId, string carId, string imageId, CancellationToken cancellationToken);
 }

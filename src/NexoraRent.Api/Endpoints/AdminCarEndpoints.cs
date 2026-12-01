@@ -29,12 +29,12 @@ internal static class AdminCarEndpoints
         return api;
     }
 
-    private static async Task<IResult> GetAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
-        await repository.GetAsync(id, cancellationToken) is { } car
+    private static async Task<IResult> GetAsync(string id, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.GetAsync(tenant.Id, id, cancellationToken) is { } car
             ? Results.Ok(new { car })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -45,10 +45,10 @@ internal static class AdminCarEndpoints
         var (car, error) = AdminCarRequest.ReadNew(body);
         return car is null
             ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
-            : WriteResult(await repository.CreateAsync(car, cancellationToken), StatusCodes.Status201Created);
+            : WriteResult(await repository.CreateAsync(tenant.Id, car, cancellationToken), StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> UpdateAsync(string id, HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(string id, HttpContext context, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -60,25 +60,25 @@ internal static class AdminCarEndpoints
         if (changes is null)
         {
             // A missing car is answered first, as Express would (it checks after its UPDATE).
-            return await repository.ExistsAsync(id, cancellationToken)
+            return await repository.ExistsAsync(tenant.Id, id, cancellationToken)
                 ? ErrorHandling.Error(StatusCodes.Status400BadRequest, error!)
                 : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
         }
 
-        return WriteResult(await repository.UpdateAsync(id, changes, cancellationToken), StatusCodes.Status200OK);
+        return WriteResult(await repository.UpdateAsync(tenant.Id, id, changes, cancellationToken), StatusCodes.Status200OK);
     }
 
-    private static async Task<IResult> DeactivateAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
-        await repository.DeactivateAsync(id, cancellationToken)
+    private static async Task<IResult> DeactivateAsync(string id, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeactivateAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Car deactivated" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
 
-    private static async Task<IResult> ToggleAsync(string id, IAdminCarRepository repository, CancellationToken cancellationToken) =>
-        await repository.ToggleAsync(id, cancellationToken) is { } car
+    private static async Task<IResult> ToggleAsync(string id, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.ToggleAsync(tenant.Id, id, cancellationToken) is { } car
             ? Results.Ok(new { car })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
 
-    private static async Task<IResult> AddImageAsync(string id, HttpContext context, IAdminCarRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> AddImageAsync(string id, HttpContext context, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -92,13 +92,13 @@ internal static class AdminCarEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return await repository.AddImageAsync(id, image, cancellationToken) is { } saved
+        return await repository.AddImageAsync(tenant.Id, id, image, cancellationToken) is { } saved
             ? Results.Json(new { image = saved }, statusCode: StatusCodes.Status201Created)
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
     }
 
-    private static async Task<IResult> DeleteImageAsync(string carId, string imageId, IAdminCarRepository repository, CancellationToken cancellationToken) =>
-        await repository.DeleteImageAsync(carId, imageId, cancellationToken)
+    private static async Task<IResult> DeleteImageAsync(string carId, string imageId, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeleteImageAsync(tenant.Id, carId, imageId, cancellationToken)
             ? Results.Ok(new { message = "Image deleted" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, "Image not found");
 

@@ -10,10 +10,10 @@ namespace NexoraRent.Infrastructure.Notifications;
 public sealed partial class NotificationSender(INotificationRepository repository, ILogger<NotificationSender> logger) : INotificationSender
 {
     public async Task<NotificationSendResult> SendAsync(
-        string type, string recipient, string? reservationId, string? userId,
+        string tenantId, string type, string recipient, string? reservationId, string? userId,
         IReadOnlyDictionary<string, string?>? extraData, CancellationToken cancellationToken)
     {
-        var template = await repository.ActiveWhatsAppTemplateAsync(type, cancellationToken);
+        var template = await repository.ActiveWhatsAppTemplateAsync(tenantId, type, cancellationToken);
         if (template is null)
         {
             return new NotificationSendResult(NotificationSendStatus.NoTemplate);
@@ -23,7 +23,7 @@ public sealed partial class NotificationSender(INotificationRepository repositor
         if (reservationId is not null)
         {
             // Express renders without the booking and then fails on the log row's foreign key (a 500).
-            reservation = await repository.ReservationDataAsync(reservationId, cancellationToken);
+            reservation = await repository.ReservationDataAsync(tenantId, reservationId, cancellationToken);
             if (reservation is null)
             {
                 return new NotificationSendResult(NotificationSendStatus.ReservationNotFound);
@@ -34,7 +34,7 @@ public sealed partial class NotificationSender(INotificationRepository repositor
         var link = WhatsAppMessage.Link(recipient, message);
         // Express logs a manual send without a user, so the log showed no customer name for it.
         userId ??= reservation?.UserId;
-        var logId = await repository.LogSentAsync(type, recipient, reservationId, userId, cancellationToken);
+        var logId = await repository.LogSentAsync(tenantId, type, recipient, reservationId, userId, cancellationToken);
 
         LogCreated(logger, type, reservationId, userId);
         return new NotificationSendResult(NotificationSendStatus.Sent, message, link, logId);

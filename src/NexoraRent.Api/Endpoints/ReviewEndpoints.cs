@@ -11,13 +11,14 @@ internal static class ReviewEndpoints
     {
         api.MapPost("/reviews", CreateAsync)
             .RequireAuthorization()
+            .RequireStorefront()
             .WithTags("Reviews")
             .WithName("CreateReview");
 
         return api;
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IReviewRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IReviewRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -31,7 +32,7 @@ internal static class ReviewEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
-        var result = await repository.CreateAsync(context.CurrentUser()!.Id, review, cancellationToken);
+        var result = await repository.CreateAsync(tenant.Id, context.CurrentUser()!.Id, review, cancellationToken);
         return result.Outcome switch
         {
             ReviewOutcome.Created => Results.Json(new { review = result.Review }, statusCode: StatusCodes.Status201Created),

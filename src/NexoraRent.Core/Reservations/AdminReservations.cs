@@ -200,10 +200,10 @@ public static class AdminReservationRequest
 
 public interface IAdminReservationRepository
 {
-    Task<AdminReservationPage> ListAsync(AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken);
+    Task<AdminReservationPage> ListAsync(string tenantId, AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken);
 
     /// <summary>Every car, by brand and model, with the bookings that hold it.</summary>
-    Task<IReadOnlyList<CarCalendar>> CalendarAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<CarCalendar>> CalendarAsync(string tenantId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Changes the status under the car's lock, refusing a change to a status that holds the car
@@ -211,14 +211,14 @@ public interface IAdminReservationRepository
     /// booking earns its loyalty points once, in the same transaction.
     /// </summary>
     /// <exception cref="ReservationException">The reservation is missing or the car is not free.</exception>
-    Task<StatusChange> UpdateStatusAsync(string id, string status, string? adminNotes, CancellationToken cancellationToken);
+    Task<StatusChange> UpdateStatusAsync(string tenantId, string id, string status, string? adminNotes, CancellationToken cancellationToken);
 
     /// <summary>Extends the booking under the car's lock and returns it with the changes made.</summary>
     /// <exception cref="ReservationException">The reservation is missing, closed, or the new dates overlap.</exception>
-    Task<(AdminReservation Reservation, IReadOnlyDictionary<string, object> Changes)> ExtendAsync(string id, int extraDays, CancellationToken cancellationToken);
+    Task<(AdminReservation Reservation, IReadOnlyDictionary<string, object> Changes)> ExtendAsync(string tenantId, string id, int extraDays, CancellationToken cancellationToken);
 
-    Task<AdminCreatedReservation> GetCreatedAsync(string id, CancellationToken cancellationToken);
+    Task<AdminCreatedReservation> GetCreatedAsync(string tenantId, string id, CancellationToken cancellationToken);
 
     /// <summary>The booking, its extras and the company settings for its invoice, or null.</summary>
-    Task<InvoiceData?> GetInvoiceAsync(string id, CancellationToken cancellationToken);
+    Task<InvoiceData?> GetInvoiceAsync(string tenantId, string id, CancellationToken cancellationToken);
 }

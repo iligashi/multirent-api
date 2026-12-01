@@ -32,18 +32,18 @@ internal static class AdminExpenseEndpoints
 
     private static Task<IResult> ListAsync(
         string? car_id, string? category, string? date_from, string? date_to, string? page, string? limit,
-        IExpenseRepository repository, CancellationToken cancellationToken) =>
-        PageAsync(new ExpenseFilter(Filter(car_id), Filter(category), Filter(date_from), Filter(date_to)), page, limit, repository, cancellationToken);
+        RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken) =>
+        PageAsync(new ExpenseFilter(Filter(car_id), Filter(category), Filter(date_from), Filter(date_to)), page, limit, tenant, repository, cancellationToken);
 
     private static Task<IResult> ListForCarAsync(
-        string carId, string? page, string? limit, IExpenseRepository repository, CancellationToken cancellationToken) =>
-        PageAsync(new ExpenseFilter(carId, null, null, null), page, limit, repository, cancellationToken);
+        string carId, string? page, string? limit, RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken) =>
+        PageAsync(new ExpenseFilter(carId, null, null, null), page, limit, tenant, repository, cancellationToken);
 
     private static async Task<IResult> PageAsync(
-        ExpenseFilter filter, string? page, string? limit, IExpenseRepository repository, CancellationToken cancellationToken)
+        ExpenseFilter filter, string? page, string? limit, RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var result = await repository.ListAsync(filter, paging, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, filter, paging, cancellationToken);
         return Results.Ok(new
         {
             expenses = result.Expenses,
@@ -57,13 +57,13 @@ internal static class AdminExpenseEndpoints
         });
     }
 
-    private static async Task<IResult> SummaryAsync(IExpenseRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> SummaryAsync(RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken)
     {
-        var summary = await repository.SummaryAsync(cancellationToken);
+        var summary = await repository.SummaryAsync(tenant.Id, cancellationToken);
         return Results.Ok(new { by_category = summary.ByCategory, by_month = summary.ByMonth, profitability = summary.Profitability });
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, IExpenseRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -77,13 +77,13 @@ internal static class AdminExpenseEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.CreateAsync(expense, context.CurrentUser()!.Id, cancellationToken);
+        var result = await repository.CreateAsync(tenant.Id, expense, context.CurrentUser()!.Id, cancellationToken);
         return result.Status == ExpenseWriteStatus.CarNotFound
             ? ErrorHandling.Error(StatusCodes.Status400BadRequest, CarNotFound)
             : Results.Json(new { expense = result.Expense }, statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> UpdateAsync(string id, HttpContext context, IExpenseRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(string id, HttpContext context, RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -92,7 +92,7 @@ internal static class AdminExpenseEndpoints
         }
 
         // Express checks that the expense exists before it looks at the body.
-        if (!await repository.ExistsAsync(id, cancellationToken))
+        if (!await repository.ExistsAsync(tenant.Id, id, cancellationToken))
         {
             return ErrorHandling.Error(StatusCodes.Status404NotFound, ExpenseNotFound);
         }
@@ -103,7 +103,7 @@ internal static class AdminExpenseEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        var result = await repository.UpdateAsync(id, changes, cancellationToken);
+        var result = await repository.UpdateAsync(tenant.Id, id, changes, cancellationToken);
         return result.Status switch
         {
             ExpenseWriteStatus.CarNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, CarNotFound),
@@ -112,8 +112,8 @@ internal static class AdminExpenseEndpoints
         };
     }
 
-    private static async Task<IResult> DeleteAsync(string id, IExpenseRepository repository, CancellationToken cancellationToken) =>
-        await repository.DeleteAsync(id, cancellationToken)
+    private static async Task<IResult> DeleteAsync(string id, RequestTenant tenant, IExpenseRepository repository, CancellationToken cancellationToken) =>
+        await repository.DeleteAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Expense deleted" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, ExpenseNotFound);
 

@@ -14,7 +14,7 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
     private const string RewardColumns = "id, name, description, type, value, points_cost, is_active, min_tier";
     private const int TransactionLimit = 50;
 
-    public async Task<IReadOnlyList<LoyaltyAccountWithUser>> ListAccountsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<LoyaltyAccountWithUser>> ListAccountsAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<LoyaltyAccountWithUser>(new CommandDefinition(
@@ -22,18 +22,20 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
             SELECT {AccountWithUserColumns}
             FROM loyalty_accounts la
             JOIN users u ON u.id = la.user_id
+            WHERE la.tenant_id = @tenantId
             ORDER BY la.lifetime_points DESC
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
 
-    public async Task<LoyaltyAccountDetail?> GetAccountAsync(string id, CancellationToken cancellationToken)
+    public async Task<LoyaltyAccountDetail?> GetAccountAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var account = await connection.QuerySingleOrDefaultAsync<LoyaltyAccountWithUser>(new CommandDefinition(
-            $"SELECT {AccountWithUserColumns} FROM loyalty_accounts la JOIN users u ON u.id = la.user_id WHERE la.id = @id",
-            new { id },
+            $"SELECT {AccountWithUserColumns} FROM loyalty_accounts la JOIN users u ON u.id = la.user_id WHERE la.tenant_id = @tenantId AND la.id = @id",
+            new { tenantId, id },
             cancellationToken: cancellationToken));
         if (account is null)
         {
@@ -44,18 +46,18 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
             $"""
             SELECT lt.id, lt.account_id, lt.reservation_id, lt.type, lt.points, lt.description, lt.created_at, r.reservation_no
             FROM loyalty_transactions lt
-            LEFT JOIN reservations r ON r.id = lt.reservation_id
-            WHERE lt.account_id = @id
+            LEFT JOIN reservations r ON r.tenant_id = lt.tenant_id AND r.id = lt.reservation_id
+            WHERE lt.tenant_id = @tenantId AND lt.account_id = @id
             ORDER BY lt.created_at DESC
             LIMIT {TransactionLimit}
             """,
-            new { id },
+            new { tenantId, id },
             cancellationToken: cancellationToken));
 
         return new LoyaltyAccountDetail(account, [.. transactions]);
     }
 
-    public async Task<PointsAdjustmentResult> AdjustPointsAsync(string id, PointsAdjustment adjustment, CancellationToken cancellationToken)
+    public async Task<PointsAdjustmentResult> AdjustPointsAsync(string tenantId, string id, PointsAdjustment adjustment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(adjustment);
 
@@ -65,8 +67,8 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
         // Express reads, adds and writes back in separate statements, so two adjustments at once
         // could lose one. The row lock makes them run one after the other.
         var current = await connection.QuerySingleOrDefaultAsync<PointsRow>(new CommandDefinition(
-            "SELECT points_balance AS Balance, lifetime_points AS Lifetime FROM loyalty_accounts WHERE id = @id FOR UPDATE",
-            new { id },
+            "SELECT points_balance AS Balance, lifetime_points AS Lifetime FROM loyalty_accounts WHERE tenant_id = @tenantId AND id = @id FOR UPDATE",
+            new { tenantId, id },
             transaction,
             cancellationToken: cancellationToken));
         if (current is null)
@@ -81,34 +83,34 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
         }
 
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE loyalty_accounts SET points_balance = @Balance, lifetime_points = @Lifetime, tier = @Tier WHERE id = @id",
-            new { totals.Balance, totals.Lifetime, totals.Tier, id },
+            "UPDATE loyalty_accounts SET points_balance = @Balance, lifetime_points = @Lifetime, tier = @Tier WHERE tenant_id = @tenantId AND id = @id",
+            new { totals.Balance, totals.Lifetime, totals.Tier, tenantId, id },
             transaction,
             cancellationToken: cancellationToken));
         await connection.ExecuteAsync(new CommandDefinition(
-            "INSERT INTO loyalty_transactions (id, account_id, type, points, description) VALUES (@transactionId, @id, 'adjust', @Points, @Description)",
-            new { transactionId = Guid.NewGuid().ToString(), id, adjustment.Points, adjustment.Description },
+            "INSERT INTO loyalty_transactions (id, tenant_id, account_id, type, points, description) VALUES (@transactionId, @tenantId, @id, 'adjust', @Points, @Description)",
+            new { transactionId = Guid.NewGuid().ToString(), tenantId, id, adjustment.Points, adjustment.Description },
             transaction,
             cancellationToken: cancellationToken));
 
         var account = await connection.QuerySingleAsync<LoyaltyAccount>(new CommandDefinition(
-            $"SELECT {AccountColumns} FROM loyalty_accounts la WHERE la.id = @id",
-            new { id },
+            $"SELECT {AccountColumns} FROM loyalty_accounts la WHERE la.tenant_id = @tenantId AND la.id = @id",
+            new { tenantId, id },
             transaction,
             cancellationToken: cancellationToken));
         await transaction.CommitAsync(cancellationToken);
         return new PointsAdjustmentResult(PointsAdjustmentStatus.Saved, account);
     }
 
-    public async Task<IReadOnlyList<LoyaltyReward>> ListRewardsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<LoyaltyReward>> ListRewardsAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<LoyaltyReward>(new CommandDefinition(
-            $"SELECT {RewardColumns} FROM loyalty_rewards ORDER BY points_cost", cancellationToken: cancellationToken));
+            $"SELECT {RewardColumns} FROM loyalty_rewards WHERE tenant_id = @tenantId ORDER BY points_cost", new { tenantId }, cancellationToken: cancellationToken));
         return [.. rows];
     }
 
-    public async Task<LoyaltyReward> CreateRewardAsync(NewLoyaltyReward reward, CancellationToken cancellationToken)
+    public async Task<LoyaltyReward> CreateRewardAsync(string tenantId, NewLoyaltyReward reward, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reward);
         var id = Guid.NewGuid().ToString();
@@ -116,22 +118,22 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO loyalty_rewards (id, name, description, type, value, points_cost, min_tier)
-            VALUES (@id, @Name, @Description, @Type, @Value, @PointsCost, @MinTier)
+            INSERT INTO loyalty_rewards (id, tenant_id, name, description, type, value, points_cost, min_tier)
+            VALUES (@id, @tenantId, @Name, @Description, @Type, @Value, @PointsCost, @MinTier)
             """,
-            new { id, reward.Name, reward.Description, reward.Type, reward.Value, reward.PointsCost, reward.MinTier },
+            new { id, tenantId, reward.Name, reward.Description, reward.Type, reward.Value, reward.PointsCost, reward.MinTier },
             cancellationToken: cancellationToken));
 
-        return (await GetRewardAsync(connection, id, cancellationToken))!;
+        return (await GetRewardAsync(connection, tenantId, id, cancellationToken))!;
     }
 
-    public async Task<LoyaltyReward?> UpdateRewardAsync(string id, LoyaltyRewardChanges changes, CancellationToken cancellationToken)
+    public async Task<LoyaltyReward?> UpdateRewardAsync(string tenantId, string id, LoyaltyRewardChanges changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(changes);
 
         // Each column comes from a fixed list; only the values are parameters.
         var sets = new List<string>();
-        var parameters = new DynamicParameters(new { id });
+        var parameters = new DynamicParameters(new { tenantId, id });
         void Set<T>(FieldChange<T> field, string column)
         {
             if (field.IsSet)
@@ -151,22 +153,22 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            $"UPDATE loyalty_rewards SET {string.Join(", ", sets)} WHERE id = @id", parameters, cancellationToken: cancellationToken));
+            $"UPDATE loyalty_rewards SET {string.Join(", ", sets)} WHERE tenant_id = @tenantId AND id = @id", parameters, cancellationToken: cancellationToken));
 
         // Read back instead of trusting the affected-row count, which is 0 when nothing changed.
-        return await GetRewardAsync(connection, id, cancellationToken);
+        return await GetRewardAsync(connection, tenantId, id, cancellationToken);
     }
 
-    public async Task DeleteRewardAsync(string id, CancellationToken cancellationToken)
+    public async Task DeleteRewardAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM loyalty_rewards WHERE id = @id", new { id }, cancellationToken: cancellationToken));
+            "DELETE FROM loyalty_rewards WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
     }
 
-    private static Task<LoyaltyReward?> GetRewardAsync(MySqlConnection connection, string id, CancellationToken cancellationToken) =>
+    private static Task<LoyaltyReward?> GetRewardAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
         connection.QuerySingleOrDefaultAsync<LoyaltyReward>(new CommandDefinition(
-            $"SELECT {RewardColumns} FROM loyalty_rewards WHERE id = @id", new { id }, cancellationToken: cancellationToken));
+            $"SELECT {RewardColumns} FROM loyalty_rewards WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
 
     private sealed record PointsRow
     {

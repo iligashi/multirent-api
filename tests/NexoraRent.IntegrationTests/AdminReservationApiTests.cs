@@ -262,8 +262,8 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO reservations (id, reservation_no, user_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
-            VALUES (@id, @number, @userId, @carId, @pickup, @dropoff, @status, 2, 20.00, @totalPrice)
+            INSERT INTO reservations (id, tenant_id, reservation_no, user_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
+            VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @number, @userId, @carId, @pickup, @dropoff, @status, 2, 20.00, @totalPrice)
             """,
             new { id, number = $"T-{id[..8]}", userId, carId, pickup, dropoff, status, totalPrice });
         return id;
@@ -284,8 +284,8 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO notification_templates (id, type, channel, template_name, template_body, is_active)
-            VALUES (UUID(), @type, 'whatsapp', @type, @body, true)
+            INSERT INTO notification_templates (id, tenant_id, type, channel, template_name, template_body, is_active)
+            VALUES (UUID(), (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @type, 'whatsapp', @type, @body, true)
             ON DUPLICATE KEY UPDATE template_body = VALUES(template_body), is_active = true
             """,
             new { type, body });

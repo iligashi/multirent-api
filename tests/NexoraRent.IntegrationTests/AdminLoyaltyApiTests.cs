@@ -170,7 +170,7 @@ public class AdminLoyaltyApiTests(ApiFixture api)
             "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@userId, @email, 'not-a-hash', 'Loyal', 'Member', 'customer')",
             new { userId, email = $"loyal-{userId}@example.test" });
         await db.ExecuteAsync(
-            "INSERT INTO loyalty_accounts (id, user_id, points_balance, lifetime_points) VALUES (@accountId, @userId, @balance, @lifetime)",
+            "INSERT INTO loyalty_accounts (id, tenant_id, user_id, points_balance, lifetime_points) VALUES (@accountId, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @userId, @balance, @lifetime)",
             new { accountId, userId, balance, lifetime });
         return accountId;
     }

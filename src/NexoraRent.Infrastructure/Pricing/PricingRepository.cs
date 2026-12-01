@@ -14,42 +14,50 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
         "pr.id, pr.name, pr.type, pr.car_id, pr.category, pr.multiplier, pr.conditions, pr.priority, pr.is_active, pr.start_date, pr.end_date, pr.created_at";
 
     // Express counts both with these two statements, in /demand and in /calculate.
-    private const string CountAvailableCars = "SELECT COUNT(*) FROM cars WHERE is_available = true";
+    private const string CountAvailableCars = "SELECT COUNT(*) FROM cars WHERE tenant_id = @tenantId AND is_available = true";
     private const string CountBookedCars = """
         SELECT COUNT(DISTINCT car_id) FROM reservations
-        WHERE status IN ('confirmed','active') AND pickup_date <= @date AND dropoff_date >= @date
+        WHERE tenant_id = @tenantId AND status IN ('confirmed','active') AND pickup_date <= @date AND dropoff_date >= @date
         """;
 
-    public async Task<IReadOnlyList<PricingRuleWithCar>> ListRulesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PricingRuleWithCar>> ListRulesAsync(string tenantId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<RuleRow>(new CommandDefinition(
             $"""
             SELECT {RuleColumns}, c.brand, c.model
             FROM pricing_rules pr
-            LEFT JOIN cars c ON c.id = pr.car_id
+            LEFT JOIN cars c ON c.tenant_id = pr.tenant_id AND c.id = pr.car_id
+            WHERE pr.tenant_id = @tenantId
             ORDER BY pr.priority DESC, pr.created_at DESC
             """,
+            new { tenantId },
             cancellationToken: cancellationToken));
         return [.. rows.Select(row => row.ToRuleWithCar())];
     }
 
-    public async Task<PricingRuleWrite> CreateRuleAsync(NewPricingRule rule, CancellationToken cancellationToken)
+    public async Task<PricingRuleWrite> CreateRuleAsync(string tenantId, NewPricingRule rule, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rule);
         var id = Guid.NewGuid().ToString();
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (rule.CarId is not null && !await TenantReferences.CarExistsAsync(connection, tenantId, rule.CarId, cancellationToken))
+        {
+            return new PricingRuleWrite(PricingRuleWriteStatus.CarNotFound);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO pricing_rules (id, name, type, car_id, category, multiplier, conditions, priority, is_active, start_date, end_date)
-                VALUES (@id, @Name, @Type, @CarId, @Category, @Multiplier, @ConditionsJson, @Priority, @IsActive, @StartDate, @EndDate)
+                INSERT INTO pricing_rules (id, tenant_id, name, type, car_id, category, multiplier, conditions, priority, is_active, start_date, end_date)
+                VALUES (@id, @tenantId, @Name, @Type, @CarId, @Category, @Multiplier, @ConditionsJson, @Priority, @IsActive, @StartDate, @EndDate)
                 """,
                 new
                 {
                     id,
+                    tenantId,
                     rule.Name,
                     rule.Type,
                     rule.CarId,
@@ -68,16 +76,16 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
             return new PricingRuleWrite(PricingRuleWriteStatus.CarNotFound);
         }
 
-        return new PricingRuleWrite(PricingRuleWriteStatus.Saved, await GetRuleAsync(connection, id, cancellationToken));
+        return new PricingRuleWrite(PricingRuleWriteStatus.Saved, await GetRuleAsync(connection, tenantId, id, cancellationToken));
     }
 
-    public async Task<PricingRuleWrite> UpdateRuleAsync(string id, PricingRuleChanges changes, CancellationToken cancellationToken)
+    public async Task<PricingRuleWrite> UpdateRuleAsync(string tenantId, string id, PricingRuleChanges changes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(changes);
 
         // Each column comes from a fixed list; only the values are parameters.
         var sets = new List<string>();
-        var parameters = new DynamicParameters(new { id });
+        var parameters = new DynamicParameters(new { tenantId, id });
         void Set<T>(FieldChange<T> field, string column, Func<T, object?>? convert = null)
         {
             if (field.IsSet)
@@ -99,10 +107,15 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
         Set(changes.EndDate, "end_date", date => ToDate(date));
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (changes.CarId is { IsSet: true, Value: { } carId } && !await TenantReferences.CarExistsAsync(connection, tenantId, carId, cancellationToken))
+        {
+            return new PricingRuleWrite(PricingRuleWriteStatus.CarNotFound);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
-                $"UPDATE pricing_rules SET {string.Join(", ", sets)} WHERE id = @id", parameters, cancellationToken: cancellationToken));
+                $"UPDATE pricing_rules SET {string.Join(", ", sets)} WHERE tenant_id = @tenantId AND id = @id", parameters, cancellationToken: cancellationToken));
         }
         catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.NoReferencedRow2)
         {
@@ -110,72 +123,72 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
         }
 
         // Read back instead of trusting the affected-row count, which is 0 when nothing changed.
-        var rule = await GetRuleAsync(connection, id, cancellationToken);
+        var rule = await GetRuleAsync(connection, tenantId, id, cancellationToken);
         return rule is null
             ? new PricingRuleWrite(PricingRuleWriteStatus.NotFound)
             : new PricingRuleWrite(PricingRuleWriteStatus.Saved, rule);
     }
 
-    public async Task DeleteRuleAsync(string id, CancellationToken cancellationToken)
+    public async Task DeleteRuleAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM pricing_rules WHERE id = @id", new { id }, cancellationToken: cancellationToken));
+            "DELETE FROM pricing_rules WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
     }
 
-    public async Task<DemandCounts> CountDemandAsync(string day, CancellationToken cancellationToken)
+    public async Task<DemandCounts> CountDemandAsync(string tenantId, string day, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return await CountDemandAsync(connection, day, cancellationToken);
+        return await CountDemandAsync(connection, tenantId, day, cancellationToken);
     }
 
     public async Task<DynamicPriceInputs?> LoadPriceInputsAsync(
-        string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken)
+        string tenantId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
 
         var car = await connection.QuerySingleOrDefaultAsync<CarPrice>(new CommandDefinition(
-            "SELECT price_per_day AS PricePerDay, category AS Category FROM cars WHERE id = @carId", new { carId }, cancellationToken: cancellationToken));
+            "SELECT price_per_day AS PricePerDay, category AS Category FROM cars WHERE tenant_id = @tenantId AND id = @carId", new { tenantId, carId }, cancellationToken: cancellationToken));
         if (car is null)
         {
             return null;
         }
 
         var seasonal = await connection.QueryFirstOrDefaultAsync<decimal?>(new CommandDefinition(
-            "SELECT multiplier FROM seasonal_pricing WHERE car_id = @carId AND start_date <= @pickupDate AND end_date >= @dropoffDate LIMIT 1",
-            new { carId, pickupDate, dropoffDate },
+            "SELECT multiplier FROM seasonal_pricing WHERE tenant_id = @tenantId AND car_id = @carId AND start_date <= @pickupDate AND end_date >= @dropoffDate LIMIT 1",
+            new { tenantId, carId, pickupDate, dropoffDate },
             cancellationToken: cancellationToken));
 
         var rules = await connection.QueryAsync<RuleRow>(new CommandDefinition(
             $"""
             SELECT {RuleColumns} FROM pricing_rules pr
-            WHERE pr.is_active = true
+            WHERE pr.tenant_id = @tenantId AND pr.is_active = true
               AND (pr.car_id IS NULL OR pr.car_id = @carId)
               AND (pr.category IS NULL OR pr.category = @category)
               AND (pr.start_date IS NULL OR pr.start_date <= @pickupDate)
               AND (pr.end_date IS NULL OR pr.end_date >= @dropoffDate)
             ORDER BY pr.priority DESC
             """,
-            new { carId, category = car.Category, pickupDate, dropoffDate },
+            new { tenantId, carId, category = car.Category, pickupDate, dropoffDate },
             cancellationToken: cancellationToken));
 
         // Demand is measured on the pickup day.
-        var demand = await CountDemandAsync(connection, pickupDate, cancellationToken);
+        var demand = await CountDemandAsync(connection, tenantId, pickupDate, cancellationToken);
 
         return new DynamicPriceInputs(car.PricePerDay, seasonal, [.. rules.Select(row => row.ToRule())], demand);
     }
 
-    private static async Task<DemandCounts> CountDemandAsync(MySqlConnection connection, string date, CancellationToken cancellationToken)
+    private static async Task<DemandCounts> CountDemandAsync(MySqlConnection connection, string tenantId, string date, CancellationToken cancellationToken)
     {
-        var available = await connection.ExecuteScalarAsync<int>(new CommandDefinition(CountAvailableCars, cancellationToken: cancellationToken));
-        var booked = await connection.ExecuteScalarAsync<int>(new CommandDefinition(CountBookedCars, new { date }, cancellationToken: cancellationToken));
+        var available = await connection.ExecuteScalarAsync<int>(new CommandDefinition(CountAvailableCars, new { tenantId }, cancellationToken: cancellationToken));
+        var booked = await connection.ExecuteScalarAsync<int>(new CommandDefinition(CountBookedCars, new { tenantId, date }, cancellationToken: cancellationToken));
         return new DemandCounts(available, booked);
     }
 
-    private static async Task<PricingRule?> GetRuleAsync(MySqlConnection connection, string id, CancellationToken cancellationToken)
+    private static async Task<PricingRule?> GetRuleAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken)
     {
         var row = await connection.QuerySingleOrDefaultAsync<RuleRow>(new CommandDefinition(
-            $"SELECT {RuleColumns} FROM pricing_rules pr WHERE pr.id = @id", new { id }, cancellationToken: cancellationToken));
+            $"SELECT {RuleColumns} FROM pricing_rules pr WHERE pr.tenant_id = @tenantId AND pr.id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
         return row?.ToRule();
     }
 
