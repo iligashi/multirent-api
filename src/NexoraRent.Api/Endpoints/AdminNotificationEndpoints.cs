@@ -2,6 +2,7 @@ using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core;
 using NexoraRent.Core.Notifications;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -15,12 +16,12 @@ internal static class AdminNotificationEndpoints
 
     public static RouteGroupBuilder MapAdminNotificationEndpoints(this RouteGroupBuilder api)
     {
-        var notifications = api.MapGroup("/admin/notifications").WithTags("Admin: notifications").RequireAdmin();
+        var notifications = api.MapGroup("/admin/notifications").WithTags("Admin: notifications").RequireStaff(Permissions.NotificationsRead);
 
         notifications.MapGet("/templates", ListTemplatesAsync).WithName("AdminListNotificationTemplates");
-        notifications.MapPut("/templates/{id}", UpdateTemplateAsync).RequireManager().WithName("AdminUpdateNotificationTemplate");
+        notifications.MapPut("/templates/{id}", UpdateTemplateAsync).RequirePermission(Permissions.NotificationsManage).WithName("AdminUpdateNotificationTemplate");
         notifications.MapGet("/log", ListLogAsync).WithName("AdminNotificationLog");
-        notifications.MapPost("/send", SendAsync).RequireManager().WithName("AdminSendNotification");
+        notifications.MapPost("/send", SendAsync).RequirePermission(Permissions.NotificationsManage).WithName("AdminSendNotification");
         notifications.MapGet("/stats", StatsAsync).WithName("AdminNotificationStats");
 
         return api;

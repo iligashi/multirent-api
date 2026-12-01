@@ -10,12 +10,6 @@ public sealed record User
     public required string Role { get; init; }
 }
 
-public static class Roles
-{
-    /// <summary>Roles allowed into the admin area, matching <c>requireAdmin</c> in Express.</summary>
-    public static readonly IReadOnlyList<string> Admin = ["staff", "manager", "owner"];
-}
-
 /// <summary>A user and their stored bcrypt hash, only for checking a password at sign-in.</summary>
 public sealed record UserCredentials(User User, string PasswordHash);
 

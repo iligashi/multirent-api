@@ -2,6 +2,7 @@ using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core;
 using NexoraRent.Core.Expenses;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -17,14 +18,14 @@ internal static class AdminExpenseEndpoints
 
     public static RouteGroupBuilder MapAdminExpenseEndpoints(this RouteGroupBuilder api)
     {
-        var expenses = api.MapGroup("/admin/expenses").WithTags("Admin: expenses").RequireAdmin();
+        var expenses = api.MapGroup("/admin/expenses").WithTags("Admin: expenses").RequireStaff(Permissions.ExpensesRead);
 
         expenses.MapGet("/", ListAsync).WithName("AdminListExpenses");
         expenses.MapGet("/summary", SummaryAsync).WithName("AdminExpenseSummary");
         expenses.MapGet("/car/{carId}", ListForCarAsync).WithName("AdminListCarExpenses");
-        expenses.MapPost("/", CreateAsync).RequireManager().WithName("AdminCreateExpense");
-        expenses.MapPut("/{id}", UpdateAsync).RequireManager().WithName("AdminUpdateExpense");
-        expenses.MapDelete("/{id}", DeleteAsync).RequireManager().WithName("AdminDeleteExpense");
+        expenses.MapPost("/", CreateAsync).RequirePermission(Permissions.ExpensesManage).WithName("AdminCreateExpense");
+        expenses.MapPut("/{id}", UpdateAsync).RequirePermission(Permissions.ExpensesManage).WithName("AdminUpdateExpense");
+        expenses.MapDelete("/{id}", DeleteAsync).RequirePermission(Permissions.ExpensesManage).WithName("AdminDeleteExpense");
 
         return api;
     }

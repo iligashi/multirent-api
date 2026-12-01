@@ -2,6 +2,7 @@ using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core;
 using NexoraRent.Core.Deliveries;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -17,14 +18,14 @@ internal static class AdminDeliveryEndpoints
 
     public static RouteGroupBuilder MapAdminDeliveryEndpoints(this RouteGroupBuilder api)
     {
-        var deliveries = api.MapGroup("/admin/deliveries").WithTags("Admin: deliveries").RequireAdmin();
+        var deliveries = api.MapGroup("/admin/deliveries").WithTags("Admin: deliveries").RequireStaff(Permissions.DeliveriesRead);
 
         deliveries.MapGet("/", ListAsync).WithName("AdminListDeliveries");
         deliveries.MapGet("/drivers", ListDriversAsync).WithName("AdminListDeliveryDrivers");
         deliveries.MapGet("/reservations", ListReservationsAsync).WithName("AdminListDeliveryReservations");
-        deliveries.MapPost("/", CreateAsync).WithName("AdminCreateDelivery");
-        deliveries.MapPut("/{id}/status", UpdateStatusAsync).WithName("AdminUpdateDeliveryStatus");
-        deliveries.MapPost("/{id}/location", AddLocationAsync).WithName("AdminAddDeliveryLocation");
+        deliveries.MapPost("/", CreateAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminCreateDelivery");
+        deliveries.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminUpdateDeliveryStatus");
+        deliveries.MapPost("/{id}/location", AddLocationAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminAddDeliveryLocation");
         deliveries.MapGet("/{id}/locations", ListLocationsAsync).WithName("AdminListDeliveryLocations");
         deliveries.MapGet("/{id}/location/latest", LatestLocationAsync).WithName("AdminLatestDeliveryLocation");
 

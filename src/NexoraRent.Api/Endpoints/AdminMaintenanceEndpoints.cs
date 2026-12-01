@@ -2,6 +2,7 @@ using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core;
 using NexoraRent.Core.Maintenance;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -17,17 +18,17 @@ internal static class AdminMaintenanceEndpoints
 
     public static RouteGroupBuilder MapAdminMaintenanceEndpoints(this RouteGroupBuilder api)
     {
-        var maintenance = api.MapGroup("/admin/maintenance").WithTags("Admin: maintenance").RequireAdmin();
+        var maintenance = api.MapGroup("/admin/maintenance").WithTags("Admin: maintenance").RequireStaff(Permissions.MaintenanceRead);
 
         maintenance.MapGet("/types", ListTypesAsync).WithName("AdminListMaintenanceTypes");
-        maintenance.MapPost("/types", CreateTypeAsync).RequireManager().WithName("AdminCreateMaintenanceType");
-        maintenance.MapPut("/types/{id}", UpdateTypeAsync).RequireManager().WithName("AdminUpdateMaintenanceType");
+        maintenance.MapPost("/types", CreateTypeAsync).RequirePermission(Permissions.MaintenanceManage).WithName("AdminCreateMaintenanceType");
+        maintenance.MapPut("/types/{id}", UpdateTypeAsync).RequirePermission(Permissions.MaintenanceManage).WithName("AdminUpdateMaintenanceType");
         maintenance.MapGet("/records", ListRecordsAsync).WithName("AdminListMaintenanceRecords");
         maintenance.MapGet("/alerts", AlertsAsync).WithName("AdminMaintenanceAlerts");
         maintenance.MapGet("/car/{carId}", ListForCarAsync).WithName("AdminListCarMaintenance");
-        maintenance.MapPost("/records", CreateRecordAsync).RequireManager().WithName("AdminCreateMaintenanceRecord");
-        maintenance.MapPut("/records/{id}", UpdateRecordAsync).RequireManager().WithName("AdminUpdateMaintenanceRecord");
-        maintenance.MapPut("/records/{id}/complete", CompleteRecordAsync).RequireManager().WithName("AdminCompleteMaintenanceRecord");
+        maintenance.MapPost("/records", CreateRecordAsync).RequirePermission(Permissions.MaintenanceManage).WithName("AdminCreateMaintenanceRecord");
+        maintenance.MapPut("/records/{id}", UpdateRecordAsync).RequirePermission(Permissions.MaintenanceManage).WithName("AdminUpdateMaintenanceRecord");
+        maintenance.MapPut("/records/{id}/complete", CompleteRecordAsync).RequirePermission(Permissions.MaintenanceManage).WithName("AdminCompleteMaintenanceRecord");
 
         return api;
     }

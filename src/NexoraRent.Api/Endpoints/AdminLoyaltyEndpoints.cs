@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Loyalty;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -15,15 +16,15 @@ internal static class AdminLoyaltyEndpoints
 
     public static RouteGroupBuilder MapAdminLoyaltyEndpoints(this RouteGroupBuilder api)
     {
-        var loyalty = api.MapGroup("/admin/loyalty").WithTags("Admin: loyalty").RequireAdmin();
+        var loyalty = api.MapGroup("/admin/loyalty").WithTags("Admin: loyalty").RequireStaff(Permissions.LoyaltyRead);
 
         loyalty.MapGet("/accounts", ListAccountsAsync).WithName("AdminListLoyaltyAccounts");
         loyalty.MapGet("/accounts/{id}", GetAccountAsync).WithName("AdminGetLoyaltyAccount");
-        loyalty.MapPut("/accounts/{id}/adjust", AdjustPointsAsync).RequireManager().WithName("AdminAdjustLoyaltyPoints");
+        loyalty.MapPut("/accounts/{id}/adjust", AdjustPointsAsync).RequirePermission(Permissions.LoyaltyManage).WithName("AdminAdjustLoyaltyPoints");
         loyalty.MapGet("/rewards", ListRewardsAsync).WithName("AdminListLoyaltyRewards");
-        loyalty.MapPost("/rewards", CreateRewardAsync).RequireManager().WithName("AdminCreateLoyaltyReward");
-        loyalty.MapPut("/rewards/{id}", UpdateRewardAsync).RequireManager().WithName("AdminUpdateLoyaltyReward");
-        loyalty.MapDelete("/rewards/{id}", DeleteRewardAsync).RequireManager().WithName("AdminDeleteLoyaltyReward");
+        loyalty.MapPost("/rewards", CreateRewardAsync).RequirePermission(Permissions.LoyaltyManage).WithName("AdminCreateLoyaltyReward");
+        loyalty.MapPut("/rewards/{id}", UpdateRewardAsync).RequirePermission(Permissions.LoyaltyManage).WithName("AdminUpdateLoyaltyReward");
+        loyalty.MapDelete("/rewards/{id}", DeleteRewardAsync).RequirePermission(Permissions.LoyaltyManage).WithName("AdminDeleteLoyaltyReward");
         loyalty.MapGet("/config", Config).WithName("AdminLoyaltyConfig");
 
         return api;

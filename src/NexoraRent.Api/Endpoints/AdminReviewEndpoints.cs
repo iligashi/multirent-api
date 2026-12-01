@@ -4,6 +4,7 @@ using NexoraRent.Api.Http;
 using NexoraRent.Core;
 using NexoraRent.Core.Reviews;
 using NexoraRent.Core.Validation;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -18,17 +19,17 @@ internal static class AdminReviewEndpoints
 
     public static RouteGroupBuilder MapAdminReviewEndpoints(this RouteGroupBuilder api)
     {
-        var reviews = api.MapGroup("/admin/reviews").WithTags("Admin: reviews").RequireAdmin();
+        var reviews = api.MapGroup("/admin/reviews").WithTags("Admin: reviews").RequireStaff(Permissions.ReviewsRead);
 
         reviews.MapGet("/", ListAsync).WithName("AdminListReviews");
         reviews.MapPut("/{id}/approve", (string id, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
                 SetApprovedAsync(id, approved: true, repository, cancellationToken))
-            .RequireManager().WithName("AdminApproveReview");
+            .RequirePermission(Permissions.ReviewsModerate).WithName("AdminApproveReview");
         reviews.MapPut("/{id}/reject", (string id, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
                 SetApprovedAsync(id, approved: false, repository, cancellationToken))
-            .RequireManager().WithName("AdminRejectReview");
-        reviews.MapPut("/{id}/reply", ReplyAsync).RequireManager().WithName("AdminReplyToReview");
-        reviews.MapDelete("/{id}", DeleteAsync).RequireManager().WithName("AdminDeleteReview");
+            .RequirePermission(Permissions.ReviewsModerate).WithName("AdminRejectReview");
+        reviews.MapPut("/{id}/reply", ReplyAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminReplyToReview");
+        reviews.MapDelete("/{id}", DeleteAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminDeleteReview");
 
         return api;
     }

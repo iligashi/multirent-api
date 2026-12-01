@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Cars;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -14,16 +15,16 @@ internal static class AdminCarEndpoints
 
     public static RouteGroupBuilder MapAdminCarEndpoints(this RouteGroupBuilder api)
     {
-        var cars = api.MapGroup("/admin/cars").WithTags("Admin: cars").RequireAdmin();
+        var cars = api.MapGroup("/admin/cars").WithTags("Admin: cars").RequireStaff(Permissions.FleetRead);
 
         cars.MapGet("/{id}", GetAsync).WithName("AdminGetCar");
-        cars.MapPost("/", CreateAsync).RequireManager().WithName("AdminCreateCar");
-        cars.MapPut("/{id}", UpdateAsync).RequireManager().WithName("AdminUpdateCar");
-        cars.MapDelete("/{id}", DeactivateAsync).RequireManager().WithName("AdminDeactivateCar");
-        cars.MapPatch("/{id}/toggle", ToggleAsync).RequireManager().WithName("AdminToggleCar");
+        cars.MapPost("/", CreateAsync).RequirePermission(Permissions.FleetManage).WithName("AdminCreateCar");
+        cars.MapPut("/{id}", UpdateAsync).RequirePermission(Permissions.FleetManage).WithName("AdminUpdateCar");
+        cars.MapDelete("/{id}", DeactivateAsync).RequirePermission(Permissions.FleetManage).WithName("AdminDeactivateCar");
+        cars.MapPatch("/{id}/toggle", ToggleAsync).RequirePermission(Permissions.FleetManage).WithName("AdminToggleCar");
         // Express's upload limiter covers every route under /cars/:id/images.
-        cars.MapPost("/{id}/images/url", AddImageAsync).RequireManager().RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminAddCarImageByUrl");
-        cars.MapDelete("/{carId}/images/{imageId}", DeleteImageAsync).RequireManager().RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminDeleteCarImage");
+        cars.MapPost("/{id}/images/url", AddImageAsync).RequirePermission(Permissions.FleetManage).RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminAddCarImageByUrl");
+        cars.MapDelete("/{carId}/images/{imageId}", DeleteImageAsync).RequirePermission(Permissions.FleetManage).RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminDeleteCarImage");
 
         return api;
     }

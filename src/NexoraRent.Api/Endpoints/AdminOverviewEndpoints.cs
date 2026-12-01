@@ -4,6 +4,7 @@ using NexoraRent.Core;
 using NexoraRent.Core.AdminOverview;
 using NexoraRent.Core.Messages;
 using NexoraRent.Core.Settings;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -17,16 +18,16 @@ internal static class AdminOverviewEndpoints
 
     public static RouteGroupBuilder MapAdminOverviewEndpoints(this RouteGroupBuilder api)
     {
-        var admin = api.MapGroup("/admin").WithTags("Admin: overview").RequireAdmin();
+        var admin = api.MapGroup("/admin").WithTags("Admin: overview").RequireStaff();
 
-        admin.MapGet("/dashboard", DashboardAsync).WithName("AdminDashboard");
-        admin.MapGet("/revenue", RevenueAsync).WithName("AdminRevenue");
-        admin.MapGet("/customers", ListCustomersAsync).WithName("AdminListCustomers");
-        admin.MapGet("/customers/{id}", GetCustomerAsync).WithName("AdminGetCustomer");
-        admin.MapGet("/messages", ListMessagesAsync).WithName("AdminListMessages");
-        admin.MapPut("/messages/{id}/read", MarkMessageReadAsync).WithName("AdminMarkMessageRead");
-        admin.MapGet("/settings", ListSettingsAsync).WithName("AdminListSettings");
-        admin.MapPut("/settings", SaveSettingsAsync).RequireManager().WithName("AdminSaveSettings");
+        admin.MapGet("/dashboard", DashboardAsync).RequirePermission(Permissions.DashboardRead, "Admin access required").WithName("AdminDashboard");
+        admin.MapGet("/revenue", RevenueAsync).RequirePermission(Permissions.DashboardRead, "Admin access required").WithName("AdminRevenue");
+        admin.MapGet("/customers", ListCustomersAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminListCustomers");
+        admin.MapGet("/customers/{id}", GetCustomerAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminGetCustomer");
+        admin.MapGet("/messages", ListMessagesAsync).RequirePermission(Permissions.MessagesRead, "Admin access required").WithName("AdminListMessages");
+        admin.MapPut("/messages/{id}/read", MarkMessageReadAsync).RequirePermission(Permissions.MessagesUpdate, "Admin access required").WithName("AdminMarkMessageRead");
+        admin.MapGet("/settings", ListSettingsAsync).RequirePermission(Permissions.SettingsRead, "Admin access required").WithName("AdminListSettings");
+        admin.MapPut("/settings", SaveSettingsAsync).RequirePermission(Permissions.SettingsManage).WithName("AdminSaveSettings");
 
         return api;
     }
