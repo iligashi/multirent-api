@@ -53,7 +53,7 @@ internal static class AuthEndpoints
     }
 
     private static async Task<IResult> RegisterAsync(
-        HttpContext context, RequestTenant tenant, ICustomerAccountRepository customers, IDataTenant dataTenant,
+        HttpContext context, RequestTenant tenant, ICustomerAccountRepository customers,
         IPasswordHasher passwords, SignIn signIn, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
@@ -68,12 +68,6 @@ internal static class AuthEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
-        // A customer the previous release signed up is registered already: it becomes an account, not a duplicate.
-        if (await TakeOverLegacyCustomerAsync(tenant.Id, input.Email, customers, dataTenant, cancellationToken))
-        {
-            return EmailTaken();
-        }
-
         var customer = await customers.CreateAsync(
             tenant.Id,
             new NewUser(input.Email, passwords.Hash(input.Password), input.FirstName, input.LastName, input.Phone),
@@ -84,7 +78,7 @@ internal static class AuthEndpoints
     }
 
     private static async Task<IResult> LoginAsync(
-        HttpContext context, RequestTenant tenant, ICustomerAccountRepository customers, IDataTenant dataTenant,
+        HttpContext context, RequestTenant tenant, ICustomerAccountRepository customers,
         IPasswordHasher passwords, SignIn signIn, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
@@ -100,11 +94,6 @@ internal static class AuthEndpoints
         }
 
         var credentials = await customers.GetCredentialsByEmailAsync(tenant.Id, input.Email, cancellationToken);
-        if (credentials is null && await TakeOverLegacyCustomerAsync(tenant.Id, input.Email, customers, dataTenant, cancellationToken))
-        {
-            credentials = await customers.GetCredentialsByEmailAsync(tenant.Id, input.Email, cancellationToken);
-        }
-
         return await VerifyAsync(context, input, credentials, passwords, signIn, cancellationToken);
     }
 
@@ -254,15 +243,6 @@ internal static class AuthEndpoints
             : await users.UpdateProfileAsync(current.Id, changes, cancellationToken);
         return Results.Ok(new { user });
     }
-
-    /// <summary>
-    /// Cutover only (ADR 4): in the tenant that owns the existing data, a customer the previous
-    /// release signed up in <c>users</c> after the last backfill becomes an account.
-    /// </summary>
-    private static async Task<bool> TakeOverLegacyCustomerAsync(
-        string tenantId, string email, ICustomerAccountRepository customers, IDataTenant dataTenant, CancellationToken cancellationToken) =>
-        string.Equals(tenantId, await dataTenant.IdAsync(cancellationToken), StringComparison.Ordinal)
-        && await customers.TakeOverLegacyCustomerAsync(tenantId, email, cancellationToken);
 
     private static IResult EmailTaken() => ErrorHandling.Error(StatusCodes.Status409Conflict, "Email already registered");
 

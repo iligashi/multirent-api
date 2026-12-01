@@ -17,11 +17,4 @@ public interface ICustomerAccountRepository
     Task<User?> UpdateProfileAsync(string tenantId, string id, ProfileChanges changes, CancellationToken cancellationToken);
 
     Task<LoyaltySummary?> GetLoyaltyAsync(string tenantId, string id, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Cutover only: a customer the previous release signed up in <c>users</c> after the last backfill
-    /// becomes an account of <paramref name="tenantId"/> (the tenant that owns the existing data) with
-    /// the same id and password. True when there was one to take over.
-    /// </summary>
-    Task<bool> TakeOverLegacyCustomerAsync(string tenantId, string email, CancellationToken cancellationToken);
 }

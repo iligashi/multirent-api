@@ -74,9 +74,12 @@ Existing refresh sessions are revoked once at cutover.
       standard role, for display only; access is always the request membership's permissions),
       drivers are members holding a driver role, and every open company and its storefronts
       can be used (the `IDataTenant` guards go; a request without a host still belongs to the
-      first tenant unless `STOREFRONT_REQUIRE_HOST` is set).
-   2. Migration: drop `user_id` from those tables and `users.role`, and the cutover-only code
-      (legacy takeover, the customer and membership syncs from `users.role`).
+      first tenant unless `STOREFRONT_REQUIRE_HOST` is set). The legacy takeover goes too: it
+      reads `users.role` and the `user_id` columns, on every customer sign-up, so it must be
+      out of the running release before the migration. Its `migrate` backfill links whatever
+      the cutover's predecessor still wrote.
+   2. Migration: drop `user_id` from those tables and `users.role`, and the migrate-time code
+      that reads them (the customer and membership syncs from `users.role`).
 
 ## Consequences
 

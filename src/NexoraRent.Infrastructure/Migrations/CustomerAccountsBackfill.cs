@@ -82,8 +82,7 @@ public static class CustomerAccountsBackfill
     /// What the backfill has not covered yet, per table (none listed when there is nothing):
     /// <c>users</c> counts customers without a customer account (a sign-up with no booking yet),
     /// the others rows with a <c>user_id</c> but no <c>customer_account_id</c>. The cutover needs
-    /// this to be empty, and must still take over sign-ups the previous release makes in
-    /// <c>users</c> while it is being deployed.
+    /// this to be empty; each later <c>migrate</c> links what the previous release still wrote.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, long>> CountUnlinkedAsync(MySqlConnection connection, CancellationToken cancellationToken)
     {
