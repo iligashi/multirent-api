@@ -35,9 +35,10 @@ onboarding stays in Phase 5.
 1. **ADR: audit and support access** (blueprint ADR-0011): done,
    [ADR 9](../adr/0009-platform-administration-and-support-access.md). Its open questions
    for the owner are listed at its end.
-2. **Platform access:** `/api/v1/platform/*` with no tenant, open only to a user with a
-   `platform_staff_assignments` row (ADR 5); the first P0 owner granted by a CLI command,
-   never by an endpoint. A platform role grants nothing inside a tenant.
+2. **Platform access:** done. `/api/v1/platform/*` runs in no tenant and is open only to a user
+   with a platform role (`PlatformAccess`, first route `GET /platform/me`). Staff sign-in accepts
+   platform-only users. The first owner is granted by `grant-platform-owner <email>`, never by an
+   endpoint. A platform role grants nothing inside a tenant.
 3. **Company management:** list companies; create one with its legal entity, brand and
    `{slug}.nexorarent.com` domain; invite its owner; suspend, reopen and close it.
 4. **Audit:** every platform action writes `platform_audit_events` (actor, action, target

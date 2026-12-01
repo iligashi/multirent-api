@@ -91,6 +91,7 @@ applied by the API itself:
 ```bash
 dotnet run --project src/NexoraRent.Api -- migrate   # apply new migrations
 dotnet run --project src/NexoraRent.Api -- seed      # owner account, locations, cars, extras, settings
+dotnet run --project src/NexoraRent.Api -- grant-platform-owner <email>   # first platform owner (ADR 9)
 ```
 
 `migrate` keeps the `_migrations` table and advisory lock of the old Express runner, so a database
@@ -102,6 +103,10 @@ previous release, since it keeps running until the new one takes over.
 
 `seed` reads `SEED_ADMIN_PASSWORD` (12+ characters) for the owner `admin@nexorarentacar.com`.
 Without it, a random password is printed once; production requires it.
+
+`grant-platform-owner` is the only way to grant the first platform role: it opens
+`/api/v1/platform/*` to an existing staff user (active membership in an open company), and records the
+grant in `platform_audit_events`. Running it again changes nothing.
 
 In production, run `migrate` once per release before the new version takes traffic (on Railway, as
 the pre-deploy command `dotnet NexoraRent.Api.dll migrate`). It uses `MIGRATION_DB_USER` and

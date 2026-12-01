@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
+using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 using NexoraRent.Core.Users;
 
@@ -98,7 +99,7 @@ internal static class AuthEndpoints
     }
 
     private static async Task<IResult> StaffLoginAsync(
-        HttpContext context, IUserRepository users, IMembershipRepository memberships,
+        HttpContext context, IUserRepository users, IMembershipRepository memberships, IPlatformStaffRepository platform,
         IPasswordHasher passwords, SignIn signIn, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
@@ -115,9 +116,11 @@ internal static class AuthEndpoints
 
         var credentials = await users.GetCredentialsByEmailAsync(input.Email, cancellationToken);
 
-        // Only staff of at least one company: a customer's legacy users row, or a former employee,
-        // gets the same answer as an unknown email.
-        if (credentials is not null && (await memberships.ListActiveAsync(credentials.User.Id, cancellationToken)).Count == 0)
+        // Only staff of at least one company, or platform staff (ADR 9): a customer's legacy users
+        // row, or a former employee, gets the same answer as an unknown email.
+        if (credentials is not null
+            && (await memberships.ListActiveAsync(credentials.User.Id, cancellationToken)).Count == 0
+            && (await platform.ListRolesAsync(credentials.User.Id, cancellationToken)).Count == 0)
         {
             credentials = null;
         }
