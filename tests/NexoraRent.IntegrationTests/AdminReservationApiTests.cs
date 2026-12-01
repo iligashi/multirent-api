@@ -209,7 +209,7 @@ public class AdminReservationApiTests(ApiFixture api)
         var calendar = (await ReadAsync(await SendAsync(HttpMethod.Get, "/api/v1/admin/reservations/calendar", Staff))).GetProperty("calendar").EnumerateArray().ToList();
 
         await using var db = await api.OpenDatabaseAsync();
-        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars"), calendar.Count);
+        Assert.Equal(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM cars WHERE tenant_id = (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1)"), calendar.Count);
         var bmw = calendar.Single(c => c.GetProperty("car_id").GetString() == TestData.BmwId);
         Assert.Equal("BMW X5", bmw.GetProperty("car_name").GetString());
         var bookings = bmw.GetProperty("reservations").EnumerateArray().ToList();
