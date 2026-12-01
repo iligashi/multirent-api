@@ -33,38 +33,6 @@ public sealed class UserRepository(MySqlConnectionFactory connections) : IUserRe
                 row.PasswordHash);
     }
 
-    public async Task<User?> CreateAsync(NewUser user, CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenAsync(cancellationToken);
-
-        var existing = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT id FROM users WHERE email = @Email", new { user.Email }, cancellationToken: cancellationToken));
-        if (existing is not null)
-        {
-            return null;
-        }
-
-        var id = Guid.NewGuid().ToString();
-        try
-        {
-            await connection.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO users (id, email, password_hash, first_name, last_name, phone)
-                VALUES (@id, @Email, @PasswordHash, @FirstName, @LastName, @Phone)
-                """,
-                new { id, user.Email, user.PasswordHash, user.FirstName, user.LastName, user.Phone },
-                cancellationToken: cancellationToken));
-        }
-        catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
-        {
-            // Two sign-ups with the same email at once: the unique key decides, and the loser gets 409.
-            return null;
-        }
-
-        return await connection.QuerySingleAsync<User>(
-            new CommandDefinition(SelectById, new { id }, cancellationToken: cancellationToken));
-    }
-
     public async Task<User?> UpdateProfileAsync(string id, ProfileChanges changes, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
@@ -82,14 +50,6 @@ public sealed class UserRepository(MySqlConnectionFactory connections) : IUserRe
 
         return await connection.QuerySingleOrDefaultAsync<User>(
             new CommandDefinition(SelectById, new { id }, cancellationToken: cancellationToken));
-    }
-
-    public async Task<LoyaltySummary?> GetLoyaltyAsync(string tenantId, string userId, CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        return await connection.QuerySingleOrDefaultAsync<LoyaltySummary>(new CommandDefinition(
-            "SELECT points_balance, tier FROM loyalty_accounts WHERE tenant_id = @tenantId AND user_id = @userId",
-            new { tenantId, userId }, cancellationToken: cancellationToken));
     }
 
     private sealed record CredentialsRow

@@ -1,5 +1,21 @@
+using System.Text.Json.Serialization;
+
 namespace NexoraRent.Core.Users;
 
+/// <summary>Who a token or session belongs to (docs/adr/0004-staff-identity-and-customer-accounts.md).</summary>
+public enum SubjectType
+{
+    /// <summary>A global identity in <c>users</c>: staff, drivers, platform staff.</summary>
+    Staff,
+
+    /// <summary>A <c>customer_accounts</c> row: one tenant's customer.</summary>
+    Customer,
+}
+
+/// <summary>
+/// The signed-in subject, as the API returns it (<c>id, email, first_name, last_name, phone,
+/// role</c>). A customer's <see cref="Role"/> is <c>customer</c>, as before the split.
+/// </summary>
 public sealed record User
 {
     public required string Id { get; init; }
@@ -8,6 +24,16 @@ public sealed record User
     public required string LastName { get; init; }
     public string? Phone { get; init; }
     public required string Role { get; init; }
+
+    [JsonIgnore]
+    public SubjectType Subject { get; init; } = SubjectType.Staff;
+
+    /// <summary>The customer's tenant; null for staff, who choose a tenant per request.</summary>
+    [JsonIgnore]
+    public string? TenantId { get; init; }
+
+    [JsonIgnore]
+    public bool IsCustomer => Subject == SubjectType.Customer;
 }
 
 /// <summary>A user and their stored bcrypt hash, only for checking a password at sign-in.</summary>
@@ -34,12 +60,7 @@ public interface IUserRepository
 
     Task<UserCredentials?> GetCredentialsByEmailAsync(string email, CancellationToken cancellationToken);
 
-    /// <summary>Creates a customer account, or returns null when the email is already registered.</summary>
-    Task<User?> CreateAsync(NewUser user, CancellationToken cancellationToken);
-
     Task<User?> UpdateProfileAsync(string id, ProfileChanges changes, CancellationToken cancellationToken);
-
-    Task<LoyaltySummary?> GetLoyaltyAsync(string tenantId, string userId, CancellationToken cancellationToken);
 }
 
 /// <summary>Hashes and checks passwords with bcrypt, compatible with <c>bcryptjs</c> in Express.</summary>

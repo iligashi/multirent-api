@@ -27,10 +27,17 @@ Split identities by who they belong to:
 - `customer_accounts` has its own password hash, verification state and profile. Loyalty,
   reviews and reservations reference `customer_account_id` with the composite key
   `(tenant_id, customer_account_id)`.
-- Tokens are typed. A staff access token carries `sub` = user id and `typ=staff`; a customer
-  token carries `sub` = customer account id, `tid` = tenant id and `typ=customer`. A customer
-  token is rejected on any host that does not resolve to the same tenant, and on every staff
-  route. Refresh sessions record the subject type and, for customers, the tenant.
+- Tokens are typed. A staff access token carries `userId` = user id and `typ=staff`; a
+  customer token carries `userId` = customer account id, `tid` = tenant id and `typ=customer`
+  (`userId` is the claim name Express used). A token without `typ` is refused. A customer
+  token is rejected (401) on any storefront host that does not resolve to the same tenant, and
+  (403) on every staff route. Refresh sessions record the subject type and, for customers, the
+  tenant; a refresh must match all three.
+- Staff sign in at `/api/v1/auth/staff/login` (a `users` identity with at least one active
+  membership; no store involved) and renew at `/auth/staff/refresh`; customers at the store's
+  `/auth/login`, `/auth/register` and `/auth/refresh`. Each kind has its own refresh cookie
+  (`staffRefreshToken`, `refreshToken`, both on `/api/v1/auth`), so the admin and a store open
+  in one browser keep separate sessions.
 - A staff member who also rents a car does it as a customer of that tenant with a separate
   customer account. Staff accounts are never used to book.
 
@@ -51,11 +58,17 @@ Existing refresh sessions are revoked once at cutover.
    nullable `customer_account_id` next to `user_id` in reservations, reviews, loyalty accounts
    and the notification log; every `migrate` copies customers into `customer_accounts`, keeps
    them in sync while the code still writes `users`, and links the references by email.
-2. **Cutover:** customer sign-up, login and sessions on `customer_accounts` with typed,
-   tenant-bound tokens; the repositories read and write `customer_account_id`. The backfill's
-   check (customers without an account, rows without `customer_account_id`) must be empty
-   first, and the cutover release must still take over a customer the previous release signs
-   up in `users` while it is being replaced (copy on first login).
+2. **Cutover** (`010_customer_accounts_cutover.sql`): customer sign-up, login and sessions
+   on `customer_accounts` with typed, tenant-bound tokens; the repositories read and write
+   `customer_account_id` (the API field stays `user_id`). `migrate` runs the backfill right
+   before the file and refuses it while a customer has no account or a row has no
+   `customer_account_id`. The file makes `user_id` nullable in reviews and loyalty accounts,
+   adds `subject_type` and `tenant_id` to refresh sessions (no default, so a session the
+   previous release still creates is refused) and revokes every open session. A customer the
+   previous release signs up in `users` while it is being replaced is taken over on first
+   login, or answered 409 on a second sign-up; rows it writes for existing customers are
+   linked by the backfill of the next `migrate`, or at that customer's takeover. From here the
+   backfill only adds and links, it never copies `users` over an account.
 3. **Contract:** drop `user_id` from those tables and `users.role`; staff of other tenants and
    other tenants' storefronts open up.
 

@@ -5,13 +5,12 @@ using NexoraRent.Core.Users;
 namespace NexoraRent.Api.Auth;
 
 /// <summary>
-/// Validates the access tokens issued by the Express API (HS256, signed with
-/// JWT_SECRET, carrying a <c>userId</c> claim), so a user signed in through
-/// Express can call routes that have already moved to this API.
+/// Validates access tokens (HS256, signed with JWT_SECRET; claims in <see cref="AuthTokens"/>) and
+/// loads their subject: a staff user from <c>users</c>, a customer from its tenant's
+/// <c>customer_accounts</c>.
 /// </summary>
 internal static class JwtSetup
 {
-    public const string UserIdClaim = "userId";
     private const string UserItemKey = "nexora.user";
 
     public static IServiceCollection AddJwtAuthentication(
@@ -70,9 +69,20 @@ internal static class JwtSetup
 
     private static async Task LoadUserAsync(TokenValidatedContext context)
     {
-        var userId = context.Principal?.FindFirst(UserIdClaim)?.Value;
-        var users = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
-        var user = userId is null ? null : await users.GetByIdAsync(userId, context.HttpContext.RequestAborted);
+        var principal = context.Principal;
+        var subject = principal is null ? null : AuthTokens.ReadSubject(name => principal.FindFirst(name)?.Value);
+        if (subject is null)
+        {
+            // Untyped (issued before the customer-accounts cutover) or malformed: "Invalid token".
+            context.Fail(new SecurityTokenValidationException("The token has no valid subject."));
+            return;
+        }
+
+        var services = context.HttpContext.RequestServices;
+        var cancellationToken = context.HttpContext.RequestAborted;
+        var user = subject.Type == SubjectType.Customer
+            ? await services.GetRequiredService<ICustomerAccountRepository>().GetByIdAsync(subject.TenantId!, subject.Id, cancellationToken)
+            : await services.GetRequiredService<IUserRepository>().GetByIdAsync(subject.Id, cancellationToken);
 
         if (user is null)
         {

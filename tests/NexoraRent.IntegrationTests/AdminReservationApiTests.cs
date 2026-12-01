@@ -23,7 +23,7 @@ public class AdminReservationApiTests(ApiFixture api)
     [Fact]
     public async Task Customers_cannot_use_the_admin_reservation_routes()
     {
-        var customer = TestData.AccessToken(TestData.CustomerId);
+        var customer = TestData.CustomerToken(TestData.CustomerId);
         foreach (var (method, path) in new[]
         {
             (HttpMethod.Get, "/api/v1/admin/reservations"),
@@ -148,7 +148,7 @@ public class AdminReservationApiTests(ApiFixture api)
 
         await using var db = await api.OpenDatabaseAsync();
         var account = await db.QuerySingleAsync<(int Balance, int Lifetime, string Tier)>(
-            "SELECT points_balance, lifetime_points, tier FROM loyalty_accounts WHERE user_id = @userId", new { userId });
+            "SELECT points_balance, lifetime_points, tier FROM loyalty_accounts WHERE customer_account_id = @userId", new { userId });
         Assert.Equal((123, 123, "bronze"), account);
         Assert.Equal(123, await db.ExecuteScalarAsync<int>("SELECT loyalty_points_earned FROM reservations WHERE id = @id", new { id }));
         Assert.Equal(1, await db.ExecuteScalarAsync<int>(
@@ -241,7 +241,7 @@ public class AdminReservationApiTests(ApiFixture api)
         var missing = await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{Guid.NewGuid()}/invoice", Staff);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal("Reservation not found", await ErrorAsync(missing));
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{id}/invoice", TestData.AccessToken(TestData.CustomerId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, $"/api/v1/admin/reservations/{id}/invoice", TestData.CustomerToken(TestData.CustomerId))).StatusCode);
     }
 
     private static string Booking(string carId, string pickup, string dropoff, string more) =>
@@ -262,7 +262,7 @@ public class AdminReservationApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
             """
-            INSERT INTO reservations (id, tenant_id, reservation_no, user_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
+            INSERT INTO reservations (id, tenant_id, reservation_no, customer_account_id, car_id, pickup_date, dropoff_date, status, total_days, daily_rate, total_price)
             VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @number, @userId, @carId, @pickup, @dropoff, @status, 2, 20.00, @totalPrice)
             """,
             new { id, number = $"T-{id[..8]}", userId, carId, pickup, dropoff, status, totalPrice });
@@ -274,8 +274,8 @@ public class AdminReservationApiTests(ApiFixture api)
         var id = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@id, @email, 'x', 'Loyal', 'Customer', 'customer')",
-            new { id, email = $"{id}@example.test" });
+            "INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name) VALUES (@id, @tenantId, @email, 'x', 'Loyal', 'Customer')",
+            new { id, tenantId = TestData.TenantId, email = $"{id}@example.test" });
         return id;
     }
 

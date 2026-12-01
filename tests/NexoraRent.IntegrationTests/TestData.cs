@@ -24,14 +24,31 @@ internal static class TestData
     public const string CompletedUnreviewedId = "cccccccc-0000-4000-8000-000000000004";
     public const string OtherCustomersBookingId = "cccccccc-0000-4000-8000-000000000005";
 
-    /// <summary>Creates a token the way Express does: <c>jwt.sign({ userId }, JWT_SECRET, { expiresIn: '15m' })</c>.</summary>
-    public static string AccessToken(string userId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret)
+    /// <summary>The tenant that owns the seed (and every customer account in it); set by <see cref="ApiFixture"/>.</summary>
+    public static string TenantId { get; set; } = "";
+
+    /// <summary>A staff access token (<c>typ</c> <c>staff</c>) for a <c>users</c> id.</summary>
+    public static string AccessToken(string userId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret) =>
+        Token([new Claim("userId", userId), new Claim("typ", "staff")], lifetime, secret);
+
+    /// <summary>A customer access token for an account of <paramref name="tenantId"/> (the seed's tenant by default).</summary>
+    public static string CustomerToken(string customerId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret, string? tenantId = null) =>
+        Token([new Claim("userId", customerId), new Claim("typ", "customer"), new Claim("tid", tenantId ?? TenantId)], lifetime, secret);
+
+    /// <summary>A token as issued before the customer-accounts cutover: <c>userId</c> only.</summary>
+    public static string UntypedToken(string userId) => Token([new Claim("userId", userId)], null, ApiFixture.JwtSecret);
+
+    /// <summary>The seeded customers get a customer token, everyone else a staff token.</summary>
+    public static string TokenFor(string userId) =>
+        userId is CustomerId or OtherCustomerId ? CustomerToken(userId) : AccessToken(userId);
+
+    private static string Token(Claim[] claims, TimeSpan? lifetime, string secret)
     {
         var now = DateTime.UtcNow;
         var expires = now + (lifetime ?? TimeSpan.FromMinutes(15));
         var descriptor = new SecurityTokenDescriptor
         {
-            Subject = new ClaimsIdentity([new Claim("userId", userId)]),
+            Subject = new ClaimsIdentity(claims),
             IssuedAt = expires < now ? expires.AddMinutes(-15) : now,
             NotBefore = expires < now ? expires.AddMinutes(-15) : now,
             Expires = expires,

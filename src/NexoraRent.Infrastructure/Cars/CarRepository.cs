@@ -140,8 +140,9 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
             SELECT id, url, alt_text, is_primary, sort_order
             FROM car_images WHERE tenant_id = @tenantId AND car_id = @id ORDER BY sort_order;
 
-            SELECT rv.*, u.first_name, u.last_name
-            FROM reviews rv JOIN users u ON u.id = rv.user_id
+            SELECT rv.id, rv.customer_account_id AS user_id, rv.reservation_id, rv.rating, rv.comment, rv.is_approved,
+                   rv.admin_reply, rv.replied_at, rv.created_at, u.first_name, u.last_name
+            FROM reviews rv JOIN customer_accounts u ON u.tenant_id = rv.tenant_id AND u.id = rv.customer_account_id
             WHERE rv.tenant_id = @tenantId
               AND rv.reservation_id IN (SELECT id FROM reservations WHERE tenant_id = @tenantId AND car_id = @id)
               AND rv.is_approved = true

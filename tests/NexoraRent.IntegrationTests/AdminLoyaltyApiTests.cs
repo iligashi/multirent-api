@@ -26,7 +26,7 @@ public class AdminLoyaltyApiTests(ApiFixture api)
     {
         var account = await CreateAccountAsync(balance: 10, lifetime: 10);
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, "/api/v1/admin/loyalty/accounts", TestData.AccessToken(TestData.CustomerId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, "/api/v1/admin/loyalty/accounts", TestData.CustomerToken(TestData.CustomerId))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, $"/api/v1/admin/loyalty/accounts/{account}", Staff)).StatusCode);
 
         foreach (var (method, path) in new[]
@@ -167,10 +167,10 @@ public class AdminLoyaltyApiTests(ApiFixture api)
         var accountId = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@userId, @email, 'not-a-hash', 'Loyal', 'Member', 'customer')",
-            new { userId, email = $"loyal-{userId}@example.test" });
+            "INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name) VALUES (@userId, @tenantId, @email, 'not-a-hash', 'Loyal', 'Member')",
+            new { userId, tenantId = TestData.TenantId, email = $"loyal-{userId}@example.test" });
         await db.ExecuteAsync(
-            "INSERT INTO loyalty_accounts (id, tenant_id, user_id, points_balance, lifetime_points) VALUES (@accountId, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @userId, @balance, @lifetime)",
+            "INSERT INTO loyalty_accounts (id, tenant_id, customer_account_id, points_balance, lifetime_points) VALUES (@accountId, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @userId, @balance, @lifetime)",
             new { accountId, userId, balance, lifetime });
         return accountId;
     }

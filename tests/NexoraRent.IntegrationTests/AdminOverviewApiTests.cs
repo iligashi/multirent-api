@@ -23,7 +23,7 @@ public class AdminOverviewApiTests(ApiFixture api)
 
     private static string Staff => TestData.AccessToken(TestData.StaffId);
 
-    private static string Customer => TestData.AccessToken(TestData.CustomerId);
+    private static string Customer => TestData.CustomerToken(TestData.CustomerId);
 
     [Fact]
     public async Task Customers_cannot_see_the_overview_and_staff_cannot_change_settings()

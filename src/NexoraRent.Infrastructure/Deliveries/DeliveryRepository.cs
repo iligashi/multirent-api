@@ -50,7 +50,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
             FROM delivery_assignments da
             JOIN users d ON d.id = da.driver_id
             JOIN reservations r ON r.tenant_id = da.tenant_id AND r.id = da.reservation_id
-            LEFT JOIN users u ON u.id = r.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             {where}
             ORDER BY da.created_at DESC, da.id
@@ -86,7 +86,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
                    CONCAT(c.brand, ' ', c.model) AS car_name,
                    r.pickup_date, r.dropoff_date AS return_date
             FROM reservations r
-            LEFT JOIN users u ON u.id = r.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             WHERE r.tenant_id = @tenantId AND r.status IN ('confirmed', 'active')
             ORDER BY r.pickup_date DESC, r.id

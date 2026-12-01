@@ -10,14 +10,14 @@ folder holds the decisions we take from it and where the work stands.
 | Phase | What | Status |
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
-| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`) |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`) |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
 | 6 | Enterprise readiness | |
 
-Until the customer-account split (ADR 4) is in, only the tenant that owns the existing data
+Until the contract step of the customer-account split (ADR 4) is in, only the tenant that owns the existing data
 can be used: a storefront host of any other tenant is a 404, and a request without a host
 belongs to that tenant (`IDataTenant`): staff of any other tenant get 403, and every public
 request belongs to that tenant.
