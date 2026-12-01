@@ -16,9 +16,10 @@ internal static class AuthEndpoints
     {
         var auth = api.MapGroup("/auth").WithTags("Auth");
 
-        auth.MapPost("/register", RegisterAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("Register");
-        auth.MapPost("/login", LoginAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("Login");
-        auth.MapPost("/refresh", RefreshAsync).AddEndpointFilter<TrustedOriginFilter>().WithName("RefreshSession");
+        // Signing up, in and renewing a session happen in a store: the same host rules as the catalogue.
+        auth.MapPost("/register", RegisterAsync).RequireRateLimiting(RateLimiting.AuthPolicy).RequireStorefront().WithName("Register");
+        auth.MapPost("/login", LoginAsync).RequireRateLimiting(RateLimiting.AuthPolicy).RequireStorefront().WithName("Login");
+        auth.MapPost("/refresh", RefreshAsync).AddEndpointFilter<TrustedOriginFilter>().RequireStorefront().WithName("RefreshSession");
         auth.MapPost("/logout", LogoutAsync).AddEndpointFilter<TrustedOriginFilter>().WithName("Logout");
         auth.MapPost("/logout-all", LogoutAllAsync).RequireAuthorization().WithName("LogoutEverywhere");
 
