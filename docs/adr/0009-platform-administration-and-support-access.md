@@ -20,7 +20,12 @@ read.
 ### Platform staff and roles
 
 Platform staff are ordinary `users` (ADR 4). They sign in at `/auth/staff/login` with the same
-staff token as anyone else. What they may do on the platform comes only from their
+staff token as anyone else. Today staff sign-in refuses a user without an active membership
+(`StaffLoginAsync`), so sign-in and session renewal will accept a user who has **either** an
+active membership **or** a platform assignment. With neither, sign-in fails exactly as it
+does today, so it reveals nothing about the account. A platform-only user's token opens only
+`/api/v1/platform/*`, because every admin route still needs a membership or a support session.
+What they may do on the platform comes only from their
 `platform_staff_assignments` rows, read from the database on every request, as memberships are
 (ADR 6). Code checks named permissions, never role keys:
 
