@@ -22,7 +22,8 @@ store. A storefront request without a host still belongs to the tenant that owns
 data (`IDataTenant`) unless `STOREFRONT_REQUIRE_HOST` is set.
 
 **Release blocker:** no second real rental company until the cross-tenant test matrix
-(blueprint §13.2) passes in CI and an independent security review is done.
+(blueprint §13.2) passes in CI and an independent security review is done. The matrix is
+`tests/NexoraRent.IntegrationTests/CrossTenantMatrixTests.cs`; the security review is still to do.
 
 ## Decisions
 

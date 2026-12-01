@@ -17,6 +17,10 @@ namespace NexoraRent.IntegrationTests;
 /// Without Docker the tests are skipped locally. CI sets REQUIRE_DOCKER=true so
 /// a missing Docker daemon fails the run instead of silently skipping.
 /// </para>
+/// <para>
+/// TEST_MYSQL_CONNECTION runs them against a server of your own instead of a container. Every
+/// table of that database is emptied, so its name must end in <c>_test</c>.
+/// </para>
 /// </summary>
 public sealed class ApiFixture : IAsyncLifetime
 {
@@ -29,9 +33,24 @@ public sealed class ApiFixture : IAsyncLifetime
     public static readonly string UploadsDirectory = Path.Combine(Path.GetTempPath(), $"nexorarent-uploads-{Guid.NewGuid():N}");
 
     private MySqlContainer? _mysql;
+    private string? _connectionString;
     private WebApplicationFactory<Program>? _factory;
 
     public string? SkipReason { get; private set; }
+
+    /// <summary>The API's services, to look at what it maps.</summary>
+    public IServiceProvider Services
+    {
+        get
+        {
+            if (SkipReason is not null)
+            {
+                Assert.Skip(SkipReason);
+            }
+
+            return _factory!.Services;
+        }
+    }
 
     public HttpClient CreateClient()
     {
@@ -63,7 +82,7 @@ public sealed class ApiFixture : IAsyncLifetime
         }
 
         // Like the API: CHAR(36) ids stay strings.
-        var settings = new MySqlConnectionStringBuilder(_mysql!.GetConnectionString()) { GuidFormat = MySqlGuidFormat.None };
+        var settings = new MySqlConnectionStringBuilder(_connectionString!) { GuidFormat = MySqlGuidFormat.None };
         var connection = new MySqlConnection(settings.ConnectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         return connection;
@@ -71,20 +90,25 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        try
+        _connectionString = OwnServer();
+        if (_connectionString is null)
         {
-            _mysql = new MySqlBuilder("mysql:8.4").Build();
-            await _mysql.StartAsync();
-        }
-        catch (Exception exception) when (!RequireDocker() && IsDockerUnavailable(exception))
-        {
-            SkipReason = "Docker is not available, so the MySQL integration tests were skipped.";
-            return;
+            try
+            {
+                _mysql = new MySqlBuilder("mysql:8.4").Build();
+                await _mysql.StartAsync();
+                _connectionString = _mysql.GetConnectionString();
+            }
+            catch (Exception exception) when (!RequireDocker() && IsDockerUnavailable(exception))
+            {
+                SkipReason = "Docker is not available, so the MySQL integration tests were skipped.";
+                return;
+            }
         }
 
         // The real migrations, so the tests run on the production schema. Their reference data
         // (maintenance types, templates, ...) is removed again: the tests count rows of their own seed.
-        await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_mysql.GetConnectionString(), TestContext.Current.CancellationToken);
+        await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_connectionString!, TestContext.Current.CancellationToken);
         await ClearDataAsync();
 
         // As `migrate` does: the initial tenant first, which owns the seed.
@@ -95,7 +119,7 @@ public sealed class ApiFixture : IAsyncLifetime
             await RunScriptAsync(connection, "002_seed.sql", tenantId);
         }
 
-        var connectionString = _mysql.GetConnectionString();
+        var connectionString = _connectionString;
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
@@ -128,7 +152,7 @@ public sealed class ApiFixture : IAsyncLifetime
 
     private async Task ClearDataAsync()
     {
-        await using var connection = new MySqlConnection(_mysql!.GetConnectionString());
+        await using var connection = new MySqlConnection(_connectionString!);
         await connection.OpenAsync();
         var tables = await connection.QueryAsync<string>(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' AND table_name <> '_migrations'");
@@ -142,6 +166,20 @@ public sealed class ApiFixture : IAsyncLifetime
         await using var command = new MySqlCommand(sql, connection);
         command.Parameters.AddWithValue("@tenant", tenantId);
         await command.ExecuteNonQueryAsync();
+    }
+
+    private static string? OwnServer()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("TEST_MYSQL_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return null;
+        }
+
+        var database = new MySqlConnectionStringBuilder(connectionString).Database;
+        return database.EndsWith("_test", StringComparison.Ordinal)
+            ? connectionString
+            : throw new InvalidOperationException($"TEST_MYSQL_CONNECTION must name a database ending in _test, not '{database}': all its tables are emptied.");
     }
 
     private static bool RequireDocker() =>
