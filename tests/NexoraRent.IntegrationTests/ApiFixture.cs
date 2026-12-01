@@ -87,14 +87,12 @@ public sealed class ApiFixture : IAsyncLifetime
         await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_mysql.GetConnectionString(), TestContext.Current.CancellationToken);
         await ClearDataAsync();
 
-        // As `migrate` does: the initial tenant first, which owns the seed; then again for the
-        // memberships of the seeded staff users.
+        // As `migrate` does: the initial tenant first, which owns the seed.
         await using (var connection = await OpenDatabaseAsync())
         {
             var tenantId = (await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken)).TenantId!;
             TestData.TenantId = tenantId;
             await RunScriptAsync(connection, "002_seed.sql", tenantId);
-            await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken);
         }
 
         var connectionString = _mysql.GetConnectionString();

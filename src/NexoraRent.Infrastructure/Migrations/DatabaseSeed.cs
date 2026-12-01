@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Dapper;
 using MySqlConnector;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Infrastructure.Migrations;
 
@@ -51,8 +52,8 @@ public static class DatabaseSeed
         await connection.OpenAsync(cancellationToken);
 
         var ownerInserted = await connection.ExecuteAsync(new CommandDefinition("""
-            INSERT IGNORE INTO users (id, email, password_hash, first_name, last_name, phone, role, is_verified)
-            VALUES (@Id, @Email, @Hash, 'Admin', 'Drenas', '+383 44 123 456', 'owner', true)
+            INSERT IGNORE INTO users (id, email, password_hash, first_name, last_name, phone, is_verified)
+            VALUES (@Id, @Email, @Hash, 'Admin', 'Drenas', '+383 44 123 456', true)
             """,
             new { Id = NewId(), Email = OwnerEmail, Hash = BCrypt.Net.BCrypt.HashPassword(ownerPassword, workFactor: 12) },
             cancellationToken: cancellationToken)) > 0;
@@ -114,8 +115,28 @@ public static class DatabaseSeed
                 cancellationToken: cancellationToken));
         }
 
-        // Again, now that the owner exists and company_name is set: the owner's membership, and
-        // the company name for a tenant that was created with the placeholder.
+        // The owner runs the company: an active membership with the owner role, unless they have
+        // a membership in it already (whatever someone made of it since is kept).
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            var membership = new { TenantId = tenantId, Email = OwnerEmail, MembershipId = NewId(), Role = TenantRoles.Owner };
+            var added = await connection.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO tenant_memberships (id, tenant_id, user_id, status)
+                SELECT @MembershipId, @TenantId, u.id, 'active' FROM users u
+                WHERE u.email = @Email
+                  AND NOT EXISTS (SELECT 1 FROM tenant_memberships m WHERE m.tenant_id = @TenantId AND m.user_id = u.id)
+                """, membership, transaction, cancellationToken: cancellationToken));
+            if (added > 0)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "INSERT INTO membership_role_assignments (tenant_id, membership_id, role_key) VALUES (@TenantId, @MembershipId, @Role)",
+                    membership, transaction, cancellationToken: cancellationToken));
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        // Again, now that company_name is set: the name of a tenant created with the placeholder.
         await TenancyBackfill.RunAsync(connection, cancellationToken);
 
         return new SeedResult(ownerInserted, ownerInserted && passwordGenerated ? ownerPassword : null);

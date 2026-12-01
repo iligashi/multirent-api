@@ -22,22 +22,10 @@ public static class TenantRoles
     public const string Auditor = "tenant_auditor";
     public const string DeliveryDriver = "delivery_driver";
 
-    /// <summary>Exactly what <c>users.role = 'staff'</c> may do today, so the backfill changes nobody's access.</summary>
+    /// <summary>Exactly what the old <c>users.role = 'staff'</c> could do, so moving roles to memberships changed nobody's access.</summary>
     public const string LegacyOperationsStaff = "operations_staff_legacy";
 
-    /// <summary>
-    /// The role a <c>users.role</c> value maps to while that column still exists (ADR 6,
-    /// "Mapping today's roles"). Customers have no membership.
-    /// </summary>
-    public static IReadOnlyDictionary<string, string> FromLegacyUserRole { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["owner"] = Owner,
-        ["manager"] = Administrator,
-        ["staff"] = LegacyOperationsStaff,
-        ["driver"] = DeliveryDriver,
-    };
-
-    /// <summary>The roles that may be assigned deliveries (what <c>users.role</c> staff, manager, owner and driver could).</summary>
+    /// <summary>The roles that may be assigned deliveries (the staff, manager, owner and driver of the old <c>users.role</c>).</summary>
     public static IReadOnlyList<string> Drivers { get; } = [Owner, Administrator, LegacyOperationsStaff, DeliveryDriver];
 
     /// <summary>

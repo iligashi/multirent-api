@@ -448,7 +448,7 @@ public class AuthSessionApiTests(ApiFixture api)
             var id = Guid.NewGuid().ToString();
             var email = $"staff-{id[..8]}@example.test";
             await db.ExecuteAsync(
-                "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@id, @email, @passwordHash, 'Staff', 'Login', 'staff')",
+                "INSERT INTO users (id, email, password_hash, first_name, last_name) VALUES (@id, @email, @passwordHash, 'Staff', 'Login')",
                 new { id, email, passwordHash });
             if (membership)
             {
