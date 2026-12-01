@@ -79,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IMembershipRepository, MembershipRepository>();
         services.AddSingleton<IDataTenant, DataTenant>();
+        services.AddScoped<IStorefrontRepository, StorefrontRepository>();
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddSingleton<IImageOptimizer, VipsImageOptimizer>();

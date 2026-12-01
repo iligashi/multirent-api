@@ -5,11 +5,15 @@ namespace NexoraRent.Api.Auth;
 
 /// <summary>
 /// The tenant of a public (storefront) request (docs/adr/0005-tenant-resolution.md).
-/// <para>
-/// Transitional: until storefront hosts are resolved (<c>X-Nexora-Host</c> with the edge key),
-/// every public request belongs to the tenant that owns the existing data (<see cref="IDataTenant"/>),
-/// which is what the single-company site does today.
-/// </para>
+/// <list type="bullet">
+/// <item>With <c>X-Nexora-Host</c>: the host counts only with the edge key
+/// (<see cref="StorefrontEdge"/>), and must be a verified domain of an open tenant and brand.
+/// Anything else is a 404, so a forged or unknown host never falls back to another store.</item>
+/// <item>Without it: the tenant that owns the existing data (<see cref="IDataTenant"/>), as the
+/// single-company site works today, unless <see cref="StorefrontEdge.RequireHost"/> is set.</item>
+/// </list>
+/// Transitional: a host of any other tenant is a 404 too, until customers have an account per
+/// tenant (ADR 4); today one customer login would work in every store.
 /// </summary>
 internal static class StorefrontAccess
 {
@@ -22,12 +26,45 @@ internal static class StorefrontAccess
 
     internal static string? Get(HttpContext context) => context.Items[TenantItem] as string;
 
+    private static IResult StoreNotFound() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Store not found");
+
     private sealed class StorefrontFilter : IEndpointFilter
     {
         public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
         {
             var http = context.HttpContext;
-            var tenantId = await http.RequestServices.GetRequiredService<IDataTenant>().IdAsync(http.RequestAborted);
+            var services = http.RequestServices;
+            var edge = services.GetRequiredService<StorefrontEdge>();
+            var dataTenant = await services.GetRequiredService<IDataTenant>().IdAsync(http.RequestAborted);
+
+            string? tenantId;
+            if (http.Request.Headers.TryGetValue(StorefrontEdge.HostHeader, out var hosts))
+            {
+                // One host and one key exactly; a repeated header is not guessed at.
+                var key = http.Request.Headers[StorefrontEdge.KeyHeader];
+                if (hosts.Count != 1 || key.Count != 1 || !edge.Trusts(key[0])
+                    || StorefrontHost.Normalize(hosts[0]) is not { } host
+                    || await services.GetRequiredService<IStorefrontRepository>().FindByHostAsync(host, http.RequestAborted) is not { } store)
+                {
+                    return StoreNotFound();
+                }
+
+                if (store.TenantId != dataTenant)
+                {
+                    return ErrorHandling.Error(StatusCodes.Status404NotFound, "This store is not available yet");
+                }
+
+                tenantId = store.TenantId;
+            }
+            else if (edge.RequireHost)
+            {
+                return StoreNotFound();
+            }
+            else
+            {
+                tenantId = dataTenant;
+            }
+
             if (tenantId is null)
             {
                 return ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, "Store not available");

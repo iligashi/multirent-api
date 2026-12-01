@@ -22,6 +22,7 @@ public sealed class ApiFixture : IAsyncLifetime
 {
     public const string JwtSecret = "integration-test-secret-that-is-long-enough-0123456789";
     public const string JwtRefreshSecret = "integration-refresh-secret-that-is-long-enough-987654";
+    public const string StorefrontEdgeKey = "integration-edge-key-that-is-long-enough-24680";
     public const string ClientOrigin = "http://localhost:3000";
 
     /// <summary>Where the API under test writes uploaded images.</summary>
@@ -102,6 +103,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("Database:ConnectionString", connectionString);
             builder.UseSetting("JWT_SECRET", JwtSecret);
             builder.UseSetting("JWT_REFRESH_SECRET", JwtRefreshSecret);
+            builder.UseSetting("STOREFRONT_EDGE_KEY", StorefrontEdgeKey);
             builder.UseSetting("CLIENT_URL", ClientOrigin);
             // All test clients share one rate-limit partition, so lift the 20-per-15-minutes booking limit.
             builder.UseSetting("RateLimits:ReservationsPerWindow", "100000");

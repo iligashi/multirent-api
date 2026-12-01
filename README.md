@@ -128,3 +128,8 @@ so they always run there.
 In the nexorarent repo, set `API_URL` to this API and `NEXT_PUBLIC_API_URL=/api/v1`: Next.js
 forwards `/api/v1` and `/uploads` here (`client/next.config.ts`), so the refresh cookie stays
 first-party.
+
+Storefront requests may name their store by host: the edge sends `X-Nexora-Host` with
+`X-Nexora-Edge-Key` (`STOREFRONT_EDGE_KEY`, see `.env.example`), and the host must be a
+verified row of `tenant_domains`. Requests without the header keep going to the initial
+company until `STOREFRONT_REQUIRE_HOST=true`.
