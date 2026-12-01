@@ -24,7 +24,7 @@ public class TenantIsolationApiTests(ApiFixture api)
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/cars/{other.CarSlug}", Cancel)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync($"/api/v1/cars/{other.CarId}/availability?pickup_date=2031-01-01&dropoff_date=2031-01-03", Cancel)).StatusCode);
+            (await client.GetAsync($"/api/v1/cars/{other.CarId}/availability?pickup_date=2031-01-01T10:00:00&dropoff_date=2031-01-03T10:00:00", Cancel)).StatusCode);
 
         var list = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/cars?search={other.CarModel}", Cancel)).RootElement;
         Assert.Equal(0, list.GetProperty("total").GetInt32());
@@ -38,8 +38,8 @@ public class TenantIsolationApiTests(ApiFixture api)
 
         var response = await client.PostAsync("/api/v1/reservations", Json($$"""
             {"car_id":"{{other.CarId}}","pickup_location":"{{TestData.DrenasId}}","dropoff_location":"{{TestData.DrenasId}}",
-             "pickup_date":"2031-02-01","dropoff_date":"2031-02-03",
-             "guest_name":"Isolation","guest_email":"isolation@example.test","guest_phone":"+38344000000"}
+             "pickup_date":"2031-02-01T10:00:00","dropoff_date":"2031-02-03T10:00:00",
+             "guest_name":"Isolation","guest_email":"isolation@example.test","guest_phone":"+38344111222"}
             """), Cancel);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
