@@ -82,7 +82,12 @@ public class StaffAccessApiTests(ApiFixture api)
             Assert.Equal("Choose a company with the X-Tenant-Id header", await ErrorAsync(unchosen));
 
             Assert.Equal(HttpStatusCode.OK, (await GetDashboardAsync(userId, initial)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await GetDashboardAsync(userId, second)).StatusCode);
+
+            // A real membership, but repositories do not filter by tenant yet: only the tenant
+            // that owns the existing data may be used, or the second company would see its rows.
+            var notYet = await GetDashboardAsync(userId, second);
+            Assert.Equal(HttpStatusCode.Forbidden, notYet.StatusCode);
+            Assert.Equal("This company is not available yet", await ErrorAsync(notYet));
 
             // A tenant the user is not a member of, or that does not exist.
             Assert.Equal(HttpStatusCode.Forbidden, (await GetDashboardAsync(userId, stranger)).StatusCode);
@@ -95,18 +100,23 @@ public class StaffAccessApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task A_suspended_company_gives_its_staff_no_access()
+    public async Task A_suspended_company_does_not_count_and_a_trial_company_does()
     {
         await using var db = await api.OpenDatabaseAsync();
         var userId = await CreateUserAsync(db, "staff");
         var tenant = await CreateTenantAsync(db, "suspended");
         try
         {
+            await AddMembershipAsync(db, userId, await InitialTenantAsync(db), TenantRoles.Auditor);
             await AddMembershipAsync(db, userId, tenant, TenantRoles.Owner);
-            Assert.Equal(HttpStatusCode.Forbidden, (await GetDashboardAsync(userId)).StatusCode);
 
-            await db.ExecuteAsync("UPDATE tenants SET status = 'trial' WHERE id = @tenant", new { tenant });
+            // The suspended company's membership is ignored, so the one left is used without a header.
             Assert.Equal(HttpStatusCode.OK, (await GetDashboardAsync(userId)).StatusCode);
+            Assert.Equal("Admin access required", await ErrorAsync(await GetDashboardAsync(userId, tenant)));
+
+            // A trial company counts: now there are two to choose from.
+            await db.ExecuteAsync("UPDATE tenants SET status = 'trial' WHERE id = @tenant", new { tenant });
+            Assert.Equal(HttpStatusCode.BadRequest, (await GetDashboardAsync(userId)).StatusCode);
         }
         finally
         {
@@ -176,7 +186,10 @@ public class StaffAccessApiTests(ApiFixture api)
     private static async Task<string> CreateTenantAsync(MySqlConnection db, string status)
     {
         var id = Guid.NewGuid().ToString();
-        await db.ExecuteAsync("INSERT INTO tenants (id, slug, name, status) VALUES (@id, @slug, 'Other company', @status)",
+        // Created "later" than the initial tenant even within the same second, so it never becomes
+        // the first tenant (IDataTenant) or the one InitialTenantAsync picks.
+        await db.ExecuteAsync(
+            "INSERT INTO tenants (id, slug, name, status, created_at) VALUES (@id, @slug, 'Other company', @status, CURRENT_TIMESTAMP + INTERVAL 1 DAY)",
             new { id, slug = $"other-{id[..8]}", status });
         return id;
     }

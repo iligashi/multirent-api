@@ -13,6 +13,8 @@ namespace NexoraRent.Api.Auth;
 /// <item><see cref="RequirePermission"/> on an endpoint checks a named permission of that membership:
 /// 403 "Manager access required", the message managers-only routes had before.</item>
 /// </list>
+/// Until repositories filter by tenant, only the tenant that owns the existing data is usable
+/// (<see cref="IDataTenant"/>); any other gives 403 "This company is not available yet".
 /// The resolved <see cref="StaffContext"/> is available to endpoints through
 /// <see cref="StaffAccessExtensions.Staff"/>.
 /// </summary>
@@ -38,6 +40,7 @@ internal static class StaffAccess
     internal static StaffContext? Get(HttpContext context) => context.Items[ContextItem] as StaffContext;
 
     private static readonly IResult AdminRequired = ErrorHandling.Error(StatusCodes.Status403Forbidden, "Admin access required");
+    private static readonly IResult CompanyNotAvailable = ErrorHandling.Error(StatusCodes.Status403Forbidden, "This company is not available yet");
 
     private sealed class StaffFilter(string? permission) : IEndpointFilter
     {
@@ -71,6 +74,13 @@ internal static class StaffAccess
             if (membership is null)
             {
                 return AdminRequired;
+            }
+
+            // Transitional (IDataTenant): repositories do not filter by tenant yet.
+            var dataTenant = await http.RequestServices.GetRequiredService<IDataTenant>().IdAsync(http.RequestAborted);
+            if (!string.Equals(membership.TenantId, dataTenant, StringComparison.Ordinal))
+            {
+                return CompanyNotAvailable;
             }
 
             var staff = new StaffContext(membership.TenantId, membership.MembershipId, RolePermissions.For(membership.Roles));

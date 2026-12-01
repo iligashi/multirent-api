@@ -21,3 +21,14 @@ public sealed record StaffContext(string TenantId, string MembershipId, IReadOnl
 {
     public bool Has(string permission) => Permissions.Contains(permission);
 }
+
+/// <summary>
+/// Transitional (ADR 7, before "enforce"): the tenant that owns all existing data. Until every
+/// repository filters by <see cref="StaffContext.TenantId"/>, staff may work only in this tenant,
+/// otherwise staff of another tenant would read and change its rows.
+/// </summary>
+public interface IDataTenant
+{
+    /// <summary>The first tenant created, which the backfill assigned every row to; null when there is none yet.</summary>
+    ValueTask<string?> IdAsync(CancellationToken cancellationToken);
+}
