@@ -95,4 +95,7 @@ public enum PlatformOwnerGrant
 
     /// <summary>The user has no active membership in an open company, so is not known as staff.</summary>
     NotStaff,
+
+    /// <summary>Another user already is a platform owner: the command grants only the first one.</summary>
+    OwnerExists,
 }

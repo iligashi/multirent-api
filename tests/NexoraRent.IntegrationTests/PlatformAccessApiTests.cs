@@ -102,18 +102,27 @@ public class PlatformAccessApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task The_command_grants_the_first_owner_once_and_records_it()
+    public async Task The_command_grants_only_the_first_owner_once_and_records_it()
     {
+        // The tests that grant platform_owner are all in this class, which xunit runs one test at a time.
         await using var db = await api.OpenDatabaseAsync();
         var (userId, email) = await CreateUserAsync(db);
+        var (secondId, secondEmail) = await CreateUserAsync(db);
         try
         {
             await db.ExecuteAsync("""
-                INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES (UUID(), @tenant, @userId, 'active');
-                """, new { tenant = TestData.TenantId, userId });
+                INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES
+                  (UUID(), @tenant, @userId, 'active'), (UUID(), @tenant, @secondId, 'active');
+                """, new { tenant = TestData.TenantId, userId, secondId });
 
             Assert.Equal(PlatformOwnerGrant.Granted, await PlatformOwnerBootstrap.GrantAsync(db, email.ToUpperInvariant(), Cancel));
             Assert.Equal(PlatformOwnerGrant.AlreadyOwner, await PlatformOwnerBootstrap.GrantAsync(db, email, Cancel));
+
+            // Another staff member: the command is not a way to add owners.
+            Assert.Equal(PlatformOwnerGrant.OwnerExists, await PlatformOwnerBootstrap.GrantAsync(db, secondEmail, Cancel));
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+                "SELECT (SELECT COUNT(*) FROM platform_staff_assignments WHERE user_id = @secondId) + (SELECT COUNT(*) FROM platform_audit_events WHERE target_id = @secondId)",
+                new { secondId }));
 
             Assert.Equal([PlatformRoles.Owner], await db.QueryAsync<string>("SELECT role_key FROM platform_staff_assignments WHERE user_id = @userId", new { userId }));
             var audit = (await db.QueryAsync<(string Action, string? Actor, string Reason)>(
@@ -125,6 +134,7 @@ public class PlatformAccessApiTests(ApiFixture api)
         finally
         {
             await DeleteUserAsync(db, userId);
+            await DeleteUserAsync(db, secondId);
         }
     }
 

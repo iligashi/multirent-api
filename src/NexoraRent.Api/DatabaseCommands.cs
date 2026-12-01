@@ -98,6 +98,7 @@ internal static class DatabaseCommands
             PlatformOwnerGrant.Granted => $"{email} is now a platform owner. The grant is recorded in platform_audit_events.",
             PlatformOwnerGrant.AlreadyOwner => $"{email} already is a platform owner; nothing changed.",
             PlatformOwnerGrant.UserNotFound => $"No staff user has the email {email}; nothing changed.",
+            PlatformOwnerGrant.OwnerExists => "A platform owner already exists; this command grants only the first one. Nothing changed.",
             _ => $"{email} has no active membership in an open company, so is not known as staff; nothing changed.",
         });
         return result is PlatformOwnerGrant.Granted or PlatformOwnerGrant.AlreadyOwner ? 0 : 1;

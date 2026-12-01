@@ -106,7 +106,8 @@ Without it, a random password is printed once; production requires it.
 
 `grant-platform-owner` is the only way to grant the first platform role: it opens
 `/api/v1/platform/*` to an existing staff user (active membership in an open company), and records the
-grant in `platform_audit_events`. Running it again changes nothing.
+grant in `platform_audit_events`. It refuses once a platform owner exists; running it again for
+that owner changes nothing.
 
 In production, run `migrate` once per release before the new version takes traffic (on Railway, as
 the pre-deploy command `dotnet NexoraRent.Api.dll migrate`). It uses `MIGRATION_DB_USER` and

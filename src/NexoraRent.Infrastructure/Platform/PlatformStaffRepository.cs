@@ -20,7 +20,9 @@ public sealed class PlatformStaffRepository(MySqlConnectionFactory connections) 
 
 /// <summary>
 /// The first platform owner (ADR 9): granted only by the <c>grant-platform-owner</c> command, never
-/// by an endpoint. The grant and its <c>platform_audit_events</c> row are written in one transaction.
+/// by an endpoint, and only while there is none. Running it again for that owner changes nothing;
+/// for anyone else it is refused, so the command never becomes a way to add owners. The grant and
+/// its <c>platform_audit_events</c> row are written in one transaction.
 /// </summary>
 public static class PlatformOwnerBootstrap
 {
@@ -48,13 +50,23 @@ public static class PlatformOwnerBootstrap
             return PlatformOwnerGrant.NotStaff;
         }
 
-        var inserted = await connection.ExecuteAsync(new CommandDefinition(
-            "INSERT IGNORE INTO platform_staff_assignments (user_id, role_key) VALUES (@userId, @role)",
-            new { userId, role = PlatformRoles.Owner }, transaction, cancellationToken: cancellationToken));
-        if (inserted == 0)
+        // Locks the owner rows (and, with none, the gap), so two runs cannot both grant a first owner.
+        var owners = (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT user_id FROM platform_staff_assignments WHERE role_key = @role FOR UPDATE",
+            new { role = PlatformRoles.Owner }, transaction, cancellationToken: cancellationToken))).ToList();
+        if (owners.Contains(userId, StringComparer.Ordinal))
         {
             return PlatformOwnerGrant.AlreadyOwner;
         }
+
+        if (owners.Count > 0)
+        {
+            return PlatformOwnerGrant.OwnerExists;
+        }
+
+        await connection.ExecuteAsync(new CommandDefinition(
+            "INSERT INTO platform_staff_assignments (user_id, role_key) VALUES (@userId, @role)",
+            new { userId, role = PlatformRoles.Owner }, transaction, cancellationToken: cancellationToken));
 
         await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO platform_audit_events (actor_user_id, action, target_id, reason, change_summary)
