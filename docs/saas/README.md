@@ -1,0 +1,65 @@
+# NexoraRent SaaS
+
+NexoraRent is becoming a multi-tenant SaaS: many rental companies, each with its own brands,
+storefronts, fleet, staff and customers, isolated from each other. The full target design is
+the *NexoraRent SaaS Architecture Blueprint* (v1.0, 27 November 2026, kept by the owner); this
+folder holds the decisions we take from it and where the work stands.
+
+## Status
+
+| Phase | What | Status |
+|---|---|---|
+| 0 | Architecture decisions (ADRs, ownership map) | **in review** |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | next |
+| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
+| 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
+| 4 | Finance and platform billing | |
+| 5 | Tenant onboarding, branding, custom domains | |
+| 6 | Enterprise readiness | |
+
+**Release blocker:** no second real rental company until the cross-tenant test matrix
+(blueprint §13.2) passes in CI and an independent security review is done.
+
+## Decisions
+
+| ADR | Decision | Blueprint | Status |
+|---|---|---|---|
+| [1](../adr/0001-dapper-over-ef-core.md) | Dapper and hand-written SQL | — | accepted |
+| [2](../adr/0002-pool-tenancy.md) | Pool tenancy, four isolation layers | ADR-0001 | proposed |
+| [3](../adr/0003-tenant-brands-and-legal-entities.md) | Tenant = company with brands and legal entities | §19 Q1 | proposed |
+| [4](../adr/0004-staff-identity-and-customer-accounts.md) | Global staff identities, per-tenant customer accounts | ADR-0002, §19 Q3 | proposed |
+| [5](../adr/0005-tenant-resolution.md) | Tenant from storefront host or validated membership | ADR-0003, §19 Q11 | proposed |
+| [6](../adr/0006-rbac-permissions.md) | Named permissions, roles on memberships, checked per request | ADR-0004 | proposed |
+| [7](../adr/0007-tenant-aware-keys.md) | `(tenant_id, id)` composite keys; expand → backfill → enforce → contract | ADR-0005 | proposed |
+| [8](../adr/0008-express-retirement.md) | Express retired, schema owned here | ADR-0012 | accepted |
+
+Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
+reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
+file storage and signed access (0009, Phase 1–2), jobs and outbox (0010, Phase 2), audit and
+support access (0011, Phase 1), export and retention (0013, Phase 3), enterprise isolation
+(0014, Phase 6).
+
+See also the [data ownership map](data-ownership.md).
+
+## Business decisions
+
+Answered by the owner (December 2026):
+
+- **Tenant:** a rental company that can run several brands and legal entities (ADR 3).
+- **Customers:** a separate account per rental company; guest booking stays (ADR 4).
+- **Storefronts:** `{brand}.nexorarent.com` subdomains first; custom domains later (ADR 5).
+- **Fleet:** shared across a company's branches; one-way rentals allowed (ADR 3).
+
+Still open; asked before the phase that needs them (blueprint §19):
+
+| Question | Needed by |
+|---|---|
+| Can brands of one tenant price the same car differently? Is a customer account per tenant or per brand? | Phase 2 |
+| Target countries and currencies (Q4) | Phase 2 |
+| Rental documents and driver checks per country (Q5); who may see driver IDs and for how long (Q10) | Phase 2–3 |
+| Payment providers and who owns merchant accounts (Q6) | Phase 4 |
+| NexoraRent pricing: subscription, usage, transaction fee (Q7) | Phase 4 |
+| What happens to confirmed rentals when a tenant is overdue or suspended (Q8) | Phase 4 |
+| Tenant data export and its approval (Q9) | Phase 3 |
+| RPO/RTO, support hours, uptime commitment (Q12) | Phase 6 |
+| Which customers need a dedicated database (Q13) | Phase 6 |

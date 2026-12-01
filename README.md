@@ -47,7 +47,8 @@ tests/
 ```
 
 Design decisions are recorded in [`docs/adr`](docs/adr), starting with
-[why Dapper instead of EF Core](docs/adr/0001-dapper-over-ef-core.md).
+[why Dapper instead of EF Core](docs/adr/0001-dapper-over-ef-core.md). The move to a
+multi-tenant SaaS (tenancy, identities, permissions) is tracked in [`docs/saas`](docs/saas/README.md).
 
 ## Highlights
 
