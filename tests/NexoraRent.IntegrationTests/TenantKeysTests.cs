@@ -68,12 +68,13 @@ public class TenantKeysTests(ApiFixture api)
     {
         await using var db = await api.OpenDatabaseAsync();
 
+        var tenant = await db.ExecuteScalarAsync<string>("SELECT id FROM tenants ORDER BY created_at, id LIMIT 1");
         var plan = await db.QuerySingleAsync("""
             EXPLAIN SELECT id FROM reservations
-            WHERE tenant_id = (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1) AND car_id = @car
+            WHERE tenant_id = @tenant AND car_id = @car
               AND status IN ('pending', 'confirmed', 'active')
               AND pickup_date < '2031-01-03 10:00:00' AND dropoff_date > '2031-01-01 10:00:00'
-            """, new { car = TestData.GolfId });
+            """, new { tenant, car = TestData.GolfId });
 
         Assert.Contains("idx_res_tenant_car_status_dates", (string)((IDictionary<string, object>)plan)["possible_keys"]);
     }
