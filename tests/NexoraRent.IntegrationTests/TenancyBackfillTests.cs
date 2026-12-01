@@ -38,31 +38,18 @@ public class TenancyBackfillTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Every_existing_row_belongs_to_the_initial_tenant_after_a_run()
+    public async Task After_the_enforce_step_no_row_is_left_without_a_tenant_and_none_can_be_written()
     {
         await using var db = await api.OpenDatabaseAsync();
 
-        // A row written by today's code, which does not know tenants yet. Removed again, because
-        // other tests count the messages.
-        var messageId = Guid.NewGuid().ToString();
-        await db.ExecuteAsync(
-            "INSERT INTO contact_messages (id, name, email, message) VALUES (@messageId, 'Backfill', 'backfill@example.test', 'no tenant yet')",
-            new { messageId });
-        try
-        {
-            var result = await TenancyBackfill.RunAsync(db, Cancel);
+        var result = await TenancyBackfill.RunAsync(db, Cancel);
 
-            Assert.False(result.TenantCreated);
-            Assert.True(result.RowsAssigned >= 1);
-            // No "nothing unassigned" check: tests running in parallel keep inserting rows without a tenant.
-            Assert.Equal(
-                result.TenantId,
-                await db.ExecuteScalarAsync<string>("SELECT tenant_id FROM contact_messages WHERE id = @messageId", new { messageId }));
-        }
-        finally
-        {
-            await db.ExecuteAsync("DELETE FROM contact_messages WHERE id = @messageId", new { messageId });
-        }
+        Assert.False(result.TenantCreated);
+        Assert.Equal(0, result.RowsAssigned);
+        Assert.Empty(await TenancyBackfill.CountUnassignedAsync(db, Cancel));
+        var error = await Assert.ThrowsAsync<MySqlException>(() => db.ExecuteAsync(
+            "INSERT INTO contact_messages (id, tenant_id, name, email, message) VALUES (UUID(), NULL, 'Backfill', 'backfill@example.test', 'no tenant')"));
+        Assert.Equal(MySqlErrorCode.ColumnCannotBeNull, error.ErrorCode);
     }
 
     [Fact]
@@ -111,7 +98,7 @@ public class TenancyBackfillTests(ApiFixture api)
             UPDATE tenants SET name = 'NexoraRent', slug = 'nexorarent' WHERE id = @tenantId;
             UPDATE legal_entities SET legal_name = 'NexoraRent' WHERE tenant_id = @tenantId;
             UPDATE brands SET name = 'NexoraRent', slug = 'nexorarent' WHERE tenant_id = @tenantId;
-            INSERT INTO settings (`key`, `value`) VALUES ('company_name', '"Drini Rentals"');
+            INSERT INTO settings (tenant_id, `key`, `value`) VALUES (@tenantId, 'company_name', '"Drini Rentals"');
             """, new { tenantId });
         try
         {
@@ -123,14 +110,14 @@ public class TenancyBackfillTests(ApiFixture api)
 
             // A name someone chose is never overwritten.
             await db.ExecuteAsync("UPDATE tenants SET name = 'Chosen' WHERE id = @tenantId", new { tenantId });
-            await db.ExecuteAsync("UPDATE settings SET `value` = '\"Other\"' WHERE `key` = 'company_name'");
+            await db.ExecuteAsync("UPDATE settings SET `value` = '\"Other\"' WHERE tenant_id = @tenantId AND `key` = 'company_name'", new { tenantId });
             await TenancyBackfill.RunAsync(db, Cancel);
             Assert.Equal("Chosen", await db.ExecuteScalarAsync<string>("SELECT name FROM tenants WHERE id = @tenantId", new { tenantId }));
         }
         finally
         {
             // Other tests read the settings.
-            await db.ExecuteAsync("DELETE FROM settings WHERE `key` = 'company_name'");
+            await db.ExecuteAsync("DELETE FROM settings WHERE tenant_id = @tenantId AND `key` = 'company_name'", new { tenantId });
         }
     }
 
@@ -148,30 +135,22 @@ public class TenancyBackfillTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task With_two_tenants_nothing_is_assigned_and_unassigned_rows_are_reported()
+    public async Task With_two_tenants_the_backfill_assigns_nothing()
     {
         await using var db = await api.OpenDatabaseAsync();
         var secondTenant = Guid.NewGuid().ToString();
-        var messageId = Guid.NewGuid().ToString();
         await db.ExecuteAsync("INSERT INTO tenants (id, slug, name, status, created_at) VALUES (@secondTenant, @slug, 'Second', 'trial', CURRENT_TIMESTAMP + INTERVAL 1 DAY)",
             new { secondTenant, slug = $"second-{secondTenant[..8]}" });
         try
         {
-            await db.ExecuteAsync(
-                "INSERT INTO contact_messages (id, name, email, message) VALUES (@messageId, 'Orphan', 'orphan@example.test', 'whose?')",
-                new { messageId });
-
             var result = await TenancyBackfill.RunAsync(db, Cancel);
 
             Assert.Null(result.TenantId);
             Assert.Equal(0, result.RowsAssigned);
-            Assert.Null(await db.ExecuteScalarAsync<string>("SELECT tenant_id FROM contact_messages WHERE id = @messageId", new { messageId }));
-            // At least this one: messages the other tests sent since the last run have no tenant either.
-            Assert.True((await TenancyBackfill.CountUnassignedAsync(db, Cancel))["contact_messages"] >= 1);
+            Assert.Equal(0, result.MembershipsSynced);
         }
         finally
         {
-            await db.ExecuteAsync("DELETE FROM contact_messages WHERE id = @messageId", new { messageId });
             await db.ExecuteAsync("DELETE FROM tenants WHERE id = @secondTenant", new { secondTenant });
         }
     }

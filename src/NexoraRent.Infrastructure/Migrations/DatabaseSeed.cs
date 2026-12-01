@@ -57,32 +57,37 @@ public static class DatabaseSeed
             new { Id = NewId(), Email = OwnerEmail, Hash = BCrypt.Net.BCrypt.HashPassword(ownerPassword, workFactor: 12) },
             cancellationToken: cancellationToken)) > 0;
 
+        // The initial tenant owns the starter data. The backfill creates it on an empty database;
+        // with several tenants there is no single company to seed.
+        var tenantId = (await TenancyBackfill.RunAsync(connection, cancellationToken)).TenantId
+            ?? throw new InvalidOperationException("The database has several tenants; seed starter data per tenant instead.");
+
         // Locations and extras have random ids, so rows that exist by name are skipped.
         foreach (var location in Locations)
         {
             await connection.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO locations (id, name, address, city, lat, lng)
-                SELECT @Id, @Name, @Address, @City, @Lat, @Lng FROM DUAL
-                WHERE NOT EXISTS (SELECT 1 FROM locations WHERE name = @Name)
+                INSERT INTO locations (id, tenant_id, name, address, city, lat, lng)
+                SELECT @Id, @TenantId, @Name, @Address, @City, @Lat, @Lng FROM DUAL
+                WHERE NOT EXISTS (SELECT 1 FROM locations WHERE tenant_id = @TenantId AND name = @Name)
                 """,
-                new { Id = NewId(), location.Name, location.Address, location.City, location.Lat, location.Lng },
+                new { Id = NewId(), TenantId = tenantId, location.Name, location.Address, location.City, location.Lat, location.Lng },
                 cancellationToken: cancellationToken));
         }
 
-        // Cars are skipped by their unique slug and license plate (INSERT IGNORE).
+        // Cars are skipped by their slug and license plate, unique per tenant (INSERT IGNORE).
         foreach (var car in Cars)
         {
             await connection.ExecuteAsync(new CommandDefinition("""
-                INSERT IGNORE INTO cars (id, brand, model, year, slug, category, fuel, transmission, seats, doors,
+                INSERT IGNORE INTO cars (id, tenant_id, brand, model, year, slug, category, fuel, transmission, seats, doors,
                   horsepower, engine_cc, color, license_plate, vin, mileage, price_per_day, price_per_week, deposit,
                   description, features, is_available, is_featured)
-                VALUES (@Id, @Brand, @Model, @Year, @Slug, @Category, @Fuel, @Transmission, @Seats, @Doors,
+                VALUES (@Id, @TenantId, @Brand, @Model, @Year, @Slug, @Category, @Fuel, @Transmission, @Seats, @Doors,
                   @Horsepower, @EngineCc, @Color, @LicensePlate, @Vin, @Mileage, @PricePerDay, @PricePerWeek, @Deposit,
                   @Description, @Features, @IsAvailable, @IsFeatured)
                 """,
                 new
                 {
-                    Id = NewId(), car.Brand, car.Model, car.Year, car.Slug, car.Category, car.Fuel, car.Transmission,
+                    Id = NewId(), TenantId = tenantId, car.Brand, car.Model, car.Year, car.Slug, car.Category, car.Fuel, car.Transmission,
                     car.Seats, car.Doors, car.Horsepower, car.EngineCc, car.Color, car.LicensePlate, car.Vin,
                     car.Mileage, car.PricePerDay, car.PricePerWeek, car.Deposit, car.Description, car.Features,
                     car.IsAvailable, car.IsFeatured,
@@ -93,24 +98,24 @@ public static class DatabaseSeed
         foreach (var extra in Extras)
         {
             await connection.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO extras (id, name, description, price_per_day, icon)
-                SELECT @Id, @Name, @Description, @PricePerDay, @Icon FROM DUAL
-                WHERE NOT EXISTS (SELECT 1 FROM extras WHERE name = @Name)
+                INSERT INTO extras (id, tenant_id, name, description, price_per_day, icon)
+                SELECT @Id, @TenantId, @Name, @Description, @PricePerDay, @Icon FROM DUAL
+                WHERE NOT EXISTS (SELECT 1 FROM extras WHERE tenant_id = @TenantId AND name = @Name)
                 """,
-                new { Id = NewId(), extra.Name, extra.Description, extra.PricePerDay, extra.Icon },
+                new { Id = NewId(), TenantId = tenantId, extra.Name, extra.Description, extra.PricePerDay, extra.Icon },
                 cancellationToken: cancellationToken));
         }
 
         foreach (var (key, value) in Settings)
         {
             await connection.ExecuteAsync(new CommandDefinition(
-                "INSERT INTO settings (`key`, `value`) VALUES (@Key, @Value) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
-                new { Key = key, Value = value },
+                "INSERT INTO settings (tenant_id, `key`, `value`) VALUES (@TenantId, @Key, @Value) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+                new { TenantId = tenantId, Key = key, Value = value },
                 cancellationToken: cancellationToken));
         }
 
-        // The seeded rows and the owner belong to the initial tenant, like the rows of a database
-        // that was migrated with data in it.
+        // Again, now that the owner exists and company_name is set: the owner's membership, and
+        // the company name for a tenant that was created with the placeholder.
         await TenancyBackfill.RunAsync(connection, cancellationToken);
 
         return new SeedResult(ownerInserted, ownerInserted && passwordGenerated ? ownerPassword : null);

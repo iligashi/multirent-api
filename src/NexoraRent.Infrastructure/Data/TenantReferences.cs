@@ -5,8 +5,8 @@ namespace NexoraRent.Infrastructure.Data;
 
 /// <summary>
 /// Checks that an id taken from a request names a row of the request's tenant before it is stored
-/// as a reference. The foreign keys are still single-column until the enforce migration makes them
-/// composite (ADR 7), so without this check a row could point at another tenant's car.
+/// as a reference. The composite foreign keys (ADR 7, 008_tenancy_enforce.sql) refuse such a row
+/// anyway; this check turns it into a "not found" for the client instead of a database error.
 /// </summary>
 internal static class TenantReferences
 {

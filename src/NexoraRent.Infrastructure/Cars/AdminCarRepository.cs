@@ -200,7 +200,7 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
         connection.QuerySingleOrDefaultAsync<AdminCar>(new CommandDefinition(
             "SELECT * FROM cars WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
 
-    /// <summary>Which unique key the row broke: MySQL names it <c>'slug'</c>, MySQL 8 as <c>'cars.slug'</c>; only the text after the last <c>for key</c> is read, since the duplicate value comes before it.</summary>
+    /// <summary>Which unique key the row broke, by the end of its name (<c>'cars.uq_cars_tenant_license_plate'</c>; before 008, <c>'license_plate'</c>); only the text after the last <c>for key</c> is read, since the duplicate value comes before it.</summary>
     private static CarWriteStatus Duplicate(MySqlException exception)
     {
         var message = exception.Message;
