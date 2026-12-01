@@ -92,6 +92,7 @@ public sealed class ApiFixture : IAsyncLifetime
         await using (var connection = await OpenDatabaseAsync())
         {
             var tenantId = (await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken)).TenantId!;
+            TestData.TenantId = tenantId;
             await RunScriptAsync(connection, "002_seed.sql", tenantId);
             await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken);
         }

@@ -28,5 +28,5 @@ public sealed record ReviewResult(ReviewOutcome Outcome, Review? Review);
 public interface IReviewRepository
 {
     /// <summary>Reviews a completed reservation of the user. A reservation can be reviewed once.</summary>
-    Task<ReviewResult> CreateAsync(string tenantId, string userId, NewReview review, CancellationToken cancellationToken);
+    Task<ReviewResult> CreateAsync(string tenantId, string customerAccountId, NewReview review, CancellationToken cancellationToken);
 }

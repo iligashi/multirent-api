@@ -32,11 +32,10 @@ public class ReservationsApiTests(ApiFixture api)
         Assert.StartsWith("2031-03-01T10:00:00", reservation.GetProperty("pickup_date").GetString(), StringComparison.Ordinal);
         Assert.Matches(@"^DRC-\d{8}-\d{6}$", reservation.GetProperty("reservation_no").GetString());
 
-        // The owner can read any booking, including its extras.
-        var (_, detail) = await GetAsync($"/api/v1/reservations/{reservation.GetProperty("id").GetString()}", TestData.OwnerId);
-        var extra = Assert.Single(detail.GetProperty("reservation").GetProperty("extras").EnumerateArray());
-        Assert.Equal("GPS Navigation", extra.GetProperty("name").GetString());
-        Assert.Equal(30m, extra.GetProperty("price").GetDecimal());
+        // Staff read bookings through the admin routes; the store's are a customer's own.
+        var (staffStatus, staffBody) = await GetAsync($"/api/v1/reservations/{reservation.GetProperty("id").GetString()}", TestData.OwnerId);
+        Assert.Equal(HttpStatusCode.Forbidden, staffStatus);
+        Assert.Equal("Customer account required", staffBody.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -52,10 +51,29 @@ public class ReservationsApiTests(ApiFixture api)
     [Fact]
     public async Task Signed_in_booking_belongs_to_the_user_and_needs_no_contact_details()
     {
-        var (status, body) = await PostAsync("/api/v1/reservations", Booking(TestData.SkodaId, "2031-04-01T10:00:00", "2031-04-02T10:00:00", guest: false), TestData.CustomerId);
+        var (status, body) = await PostAsync("/api/v1/reservations", Booking(TestData.SkodaId, "2031-04-01T10:00:00", "2031-04-02T10:00:00", guest: false,
+            extras: [new { extra_id = TestData.GpsId, quantity = 2 }]), TestData.CustomerId);
 
         Assert.Equal(HttpStatusCode.Created, status);
+        var id = body.GetProperty("reservation").GetProperty("id").GetString();
         Assert.Equal(TestData.CustomerId, body.GetProperty("reservation").GetProperty("user_id").GetString());
+
+        // The customer reads it back with its extras; another customer cannot.
+        var (_, detail) = await GetAsync($"/api/v1/reservations/{id}", TestData.CustomerId);
+        var extra = Assert.Single(detail.GetProperty("reservation").GetProperty("extras").EnumerateArray());
+        Assert.Equal("GPS Navigation", extra.GetProperty("name").GetString());
+        Assert.Equal(10m, extra.GetProperty("price").GetDecimal()); // 5.00 x 1 day x 2
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync($"/api/v1/reservations/{id}", TestData.OtherCustomerId)).Status);
+    }
+
+    [Fact]
+    public async Task A_staff_token_books_as_a_guest()
+    {
+        var (status, body) = await PostAsync("/api/v1/reservations", Booking(TestData.SkodaId, "2031-04-08T10:00:00", "2031-04-09T10:00:00", guest: false), TestData.OwnerId);
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(["guest_name", "guest_email", "guest_phone"],
+            body.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("field").GetString()));
     }
 
     [Fact]
@@ -139,7 +157,7 @@ public class ReservationsApiTests(ApiFixture api)
     public async Task Mine_requires_a_bearer_token_with_express_casing()
     {
         var client = api.CreateClient();
-        client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", $"bearer {TestData.AccessToken(TestData.CustomerId)}");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", $"bearer {TestData.CustomerToken(TestData.CustomerId)}");
 
         using var response = await client.GetAsync(new Uri("/api/v1/reservations/mine", UriKind.Relative), Cancel);
 
@@ -255,7 +273,7 @@ public class ReservationsApiTests(ApiFixture api)
     private async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string path, string? userId, string? token, HttpContent? content)
     {
         using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = content };
-        token ??= userId is null ? null : TestData.AccessToken(userId);
+        token ??= userId is null ? null : TestData.TokenFor(userId);
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

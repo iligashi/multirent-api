@@ -27,7 +27,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
     private const string WithCarAndCustomer = """
         FROM reservations r
         JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-        LEFT JOIN users u ON u.id = r.user_id
+        LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
         """;
 
     private const string OverlapSql = """
@@ -68,7 +68,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             ORDER BY r.created_at DESC, r.id
             LIMIT @limit OFFSET @offset;
 
-            SELECT COUNT(*) FROM reservations r LEFT JOIN users u ON u.id = r.user_id {where};
+            SELECT COUNT(*) FROM reservations r LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id {where};
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
@@ -95,7 +95,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             SELECT r.car_id, r.id, r.pickup_date AS start, r.dropoff_date AS `end`, r.status,
               COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer
             FROM reservations r
-            LEFT JOIN users u ON u.id = r.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             WHERE r.tenant_id = @tenantId AND r.status NOT IN ('cancelled', 'rejected')
             ORDER BY r.pickup_date, r.id;
             """;
@@ -138,7 +138,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             }
 
             var current = await connection.QuerySingleOrDefaultAsync<StatusRow>(Command(
-                "SELECT status, pickup_date, dropoff_date, user_id, total_price, loyalty_points_earned FROM reservations WHERE tenant_id = @tenantId AND id = @id FOR UPDATE",
+                "SELECT status, pickup_date, dropoff_date, customer_account_id AS user_id, total_price, loyalty_points_earned FROM reservations WHERE tenant_id = @tenantId AND id = @id FOR UPDATE",
                 new { tenantId, id }))
                 ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
 
@@ -161,7 +161,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             var reservation = await connection.QuerySingleAsync<ReservationWithCustomer>(Command($"""
                 SELECT {Columns}, COALESCE(r.guest_phone, u.phone) AS customer_phone,
                   COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name
-                FROM reservations r LEFT JOIN users u ON u.id = r.user_id WHERE r.tenant_id = @tenantId AND r.id = @id
+                FROM reservations r LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id WHERE r.tenant_id = @tenantId AND r.id = @id
                 """, new { tenantId, id }));
 
             await transaction.CommitAsync(cancellationToken);
@@ -173,7 +173,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
 
     /// <summary><c>earnLoyaltyPoints</c>: one point per whole euro, logged as an <c>earn</c> transaction.</summary>
     private static async Task EarnPointsAsync(
-        MySqlConnection connection, string tenantId, string userId, string reservationId, decimal totalPrice, Func<string, object, CommandDefinition> command)
+        MySqlConnection connection, string tenantId, string customerAccountId, string reservationId, decimal totalPrice, Func<string, object, CommandDefinition> command)
     {
         var points = (int)Math.Min(int.MaxValue, Math.Floor(totalPrice));
         if (points <= 0)
@@ -181,13 +181,13 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             return;
         }
 
-        // The account is made on first use; the unique user_id keeps a racing request from making two.
+        // The account is made on first use; the unique (tenant_id, customer_account_id) keeps a racing request from making two.
         await connection.ExecuteAsync(command(
-            "INSERT IGNORE INTO loyalty_accounts (id, tenant_id, user_id) VALUES (@id, @tenantId, @userId)",
-            new { id = Guid.NewGuid().ToString(), tenantId, userId }));
+            "INSERT IGNORE INTO loyalty_accounts (id, tenant_id, customer_account_id) VALUES (@id, @tenantId, @customerAccountId)",
+            new { id = Guid.NewGuid().ToString(), tenantId, customerAccountId }));
         var account = await connection.QuerySingleAsync<(string Id, int? Balance, int? Lifetime)>(command(
-            "SELECT id, points_balance, lifetime_points FROM loyalty_accounts WHERE tenant_id = @tenantId AND user_id = @userId FOR UPDATE",
-            new { tenantId, userId }));
+            "SELECT id, points_balance, lifetime_points FROM loyalty_accounts WHERE tenant_id = @tenantId AND customer_account_id = @customerAccountId FOR UPDATE",
+            new { tenantId, customerAccountId }));
 
         if (LoyaltyPoints.Apply(account.Balance, account.Lifetime, points) is not { } totals)
         {
@@ -307,7 +307,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
             LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
-            LEFT JOIN users u ON u.id = r.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             WHERE r.tenant_id = @tenantId AND r.id = @id;
 
             SELECT e.name, re.quantity, re.price

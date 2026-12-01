@@ -17,23 +17,24 @@ internal static class ReservationEndpoints
             .RequireStorefront()
             .RequireRateLimiting(RateLimiting.ReservationsPolicy);
 
-        // Guests can book too: a valid token makes it the user's booking, anything else is a guest booking.
+        // Guests can book too: a customer's token makes it the customer's booking, anything else
+        // (no token, a staff token) is a guest booking with the guest's details.
         reservations.MapPost("/", CreateAsync).WithName("CreateReservation");
 
+        // A customer's own bookings. Staff identities do not book; they use the admin routes.
         reservations.MapGet("/mine", async (HttpContext context, RequestTenant tenant, IReservationRepository repository, CancellationToken cancellationToken) =>
-                Results.Ok(new { reservations = await repository.ListForUserAsync(tenant.Id, context.CurrentUser()!.Id, cancellationToken) }))
-            .RequireAuthorization()
+                Results.Ok(new { reservations = await repository.ListForCustomerAsync(tenant.Id, context.CurrentUser()!.Id, cancellationToken) }))
+            .RequireCustomer()
             .WithName("ListMyReservations");
 
         reservations.MapGet("/{id}", async (string id, HttpContext context, RequestTenant tenant, IReservationRepository repository, CancellationToken cancellationToken) =>
             {
-                var user = context.CurrentUser()!;
-                var reservation = await repository.GetForUserAsync(tenant.Id, id, user.Id, user.Role, cancellationToken);
+                var reservation = await repository.GetForCustomerAsync(tenant.Id, id, context.CurrentUser()!.Id, cancellationToken);
                 return reservation is null
                     ? ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found")
                     : Results.Ok(new { reservation });
             })
-            .RequireAuthorization()
+            .RequireCustomer()
             .WithName("GetReservation");
 
         reservations.MapPut("/{id}/cancel", async (string id, HttpContext context, RequestTenant tenant, IReservationRepository repository, CancellationToken cancellationToken) =>
@@ -43,7 +44,7 @@ internal static class ReservationEndpoints
                     ? ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found or cannot be cancelled")
                     : Results.Ok(new { reservation });
             })
-            .RequireAuthorization()
+            .RequireCustomer()
             .WithName("CancelReservation");
 
         return api;
@@ -57,8 +58,8 @@ internal static class ReservationEndpoints
             return bodyError;
         }
 
-        var user = context.CurrentUser();
-        var (request, issues) = ReservationRequest.Read(body, isGuest: user is null);
+        var customer = context.CurrentUser() is { IsCustomer: true } signedIn ? signedIn : null;
+        var (request, issues) = ReservationRequest.Read(body, isGuest: customer is null);
         if (request is null)
         {
             return ErrorHandling.ValidationFailed(issues);
@@ -66,7 +67,7 @@ internal static class ReservationEndpoints
 
         try
         {
-            var reservation = await repository.CreateAsync(tenant.Id, request, user?.Id, cancellationToken);
+            var reservation = await repository.CreateAsync(tenant.Id, request, customer?.Id, cancellationToken);
             return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
         }
         catch (ReservationException exception)

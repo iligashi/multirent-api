@@ -63,7 +63,7 @@ internal static partial class AdminReservationEndpoints
         try
         {
             // Staff book for a customer as a guest booking: the customer's details, no account.
-            var created = await reservations.CreateAsync(tenant.Id, request, userId: null, cancellationToken);
+            var created = await reservations.CreateAsync(tenant.Id, request, customerAccountId: null, cancellationToken);
             var reservation = await repository.GetCreatedAsync(tenant.Id, created.Id, cancellationToken);
             return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
         }

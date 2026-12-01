@@ -21,7 +21,7 @@ public class AdminDeliveryApiTests(ApiFixture api)
 
     private static string Staff => TestData.AccessToken(TestData.StaffId);
 
-    private static string Customer => TestData.AccessToken(TestData.CustomerId);
+    private static string Customer => TestData.CustomerToken(TestData.CustomerId);
 
     [Fact]
     public async Task Staff_can_use_every_route_and_customers_none()

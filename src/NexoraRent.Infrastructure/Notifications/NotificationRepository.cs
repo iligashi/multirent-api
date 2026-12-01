@@ -56,13 +56,13 @@ public sealed class NotificationRepository(MySqlConnectionFactory connections) :
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<NotificationLogEntry>(new CommandDefinition(
             $"""
-            SELECT nl.id, nl.reservation_id, nl.user_id, nl.type, nl.channel, nl.recipient, nl.status,
+            SELECT nl.id, nl.reservation_id, nl.customer_account_id AS user_id, nl.type, nl.channel, nl.recipient, nl.status,
                    nl.error_message, nl.sent_at, nl.created_at,
                    COALESCE(r.reservation_no, '') AS reservation_no,
                    COALESCE(CONCAT(u.first_name, ' ', u.last_name), '') AS customer_name
             FROM notification_log nl
             LEFT JOIN reservations r ON r.tenant_id = nl.tenant_id AND r.id = nl.reservation_id
-            LEFT JOIN users u ON u.id = nl.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = nl.tenant_id AND u.id = nl.customer_account_id
             {where}
             ORDER BY nl.created_at DESC
             LIMIT @Limit OFFSET @Offset
@@ -106,13 +106,13 @@ public sealed class NotificationRepository(MySqlConnectionFactory connections) :
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<ReservationNotificationData>(new CommandDefinition(
             """
-            SELECT r.reservation_no, r.user_id, r.guest_name, r.pickup_date, r.dropoff_date, r.total_price, r.status,
+            SELECT r.reservation_no, r.customer_account_id AS user_id, r.guest_name, r.pickup_date, r.dropoff_date, r.total_price, r.status,
                    c.brand, c.model,
                    COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name,
                    pl.name AS pickup_location, dl.name AS dropoff_location
             FROM reservations r
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-            LEFT JOIN users u ON u.id = r.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
             LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
             WHERE r.tenant_id = @tenantId AND r.id = @reservationId
@@ -129,7 +129,7 @@ public sealed class NotificationRepository(MySqlConnectionFactory connections) :
         // sent_at is a TIMESTAMP, which MySQL converts from the session time zone, so NOW() is right here.
         await connection.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO notification_log (id, tenant_id, reservation_id, user_id, type, channel, recipient, status, sent_at)
+            INSERT INTO notification_log (id, tenant_id, reservation_id, customer_account_id, type, channel, recipient, status, sent_at)
             VALUES (@id, @tenantId, @reservationId, @userId, @type, 'whatsapp', @recipient, 'sent', NOW())
             """,
             new { id, tenantId, reservationId, userId, type, recipient },

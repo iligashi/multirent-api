@@ -9,7 +9,7 @@ namespace NexoraRent.Infrastructure.Reviews;
 public sealed class AdminReviewRepository(MySqlConnectionFactory connections) : IAdminReviewRepository
 {
     private const string SelectReview =
-        "SELECT id, user_id, reservation_id, rating, comment, is_approved, admin_reply, replied_at, created_at FROM reviews WHERE tenant_id = @tenantId AND id = @id";
+        "SELECT id, customer_account_id AS user_id, reservation_id, rating, comment, is_approved, admin_reply, replied_at, created_at FROM reviews WHERE tenant_id = @tenantId AND id = @id";
 
     public async Task<AdminReviewPage> ListAsync(string tenantId, ReviewStatusFilter status, Paging paging, CancellationToken cancellationToken)
     {
@@ -25,13 +25,13 @@ public sealed class AdminReviewRepository(MySqlConnectionFactory connections) : 
 
         var reviews = await connection.QueryAsync<AdminReview>(new CommandDefinition(
             $"""
-            SELECT rv.id, rv.user_id, rv.reservation_id, rv.rating, rv.comment, rv.is_approved,
+            SELECT rv.id, rv.customer_account_id AS user_id, rv.reservation_id, rv.rating, rv.comment, rv.is_approved,
                    rv.admin_reply, rv.replied_at, rv.created_at,
                    u.first_name, u.last_name,
                    res.reservation_no,
                    c.brand, c.model
             FROM reviews rv
-            LEFT JOIN users u ON u.id = rv.user_id
+            LEFT JOIN customer_accounts u ON u.tenant_id = rv.tenant_id AND u.id = rv.customer_account_id
             LEFT JOIN reservations res ON res.tenant_id = rv.tenant_id AND res.id = rv.reservation_id
             LEFT JOIN cars c ON c.tenant_id = res.tenant_id AND c.id = res.car_id
             {where}

@@ -24,7 +24,7 @@ public class AdminReviewApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         Assert.Equal("Access token required", await ErrorAsync(anonymous));
 
-        var customer = await SendAsync(HttpMethod.Get, "/api/v1/admin/reviews", TestData.AccessToken(TestData.CustomerId));
+        var customer = await SendAsync(HttpMethod.Get, "/api/v1/admin/reviews", TestData.CustomerToken(TestData.CustomerId));
         Assert.Equal(HttpStatusCode.Forbidden, customer.StatusCode);
         Assert.Equal("Admin access required", await ErrorAsync(customer));
     }
@@ -233,7 +233,7 @@ public class AdminReviewApiTests(ApiFixture api)
         var id = Guid.NewGuid().ToString();
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync(
-            "INSERT INTO reviews (id, tenant_id, user_id, reservation_id, rating, comment, is_approved) VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @user, NULL, 4, 'Admin test', @approved)",
+            "INSERT INTO reviews (id, tenant_id, customer_account_id, reservation_id, rating, comment, is_approved) VALUES (@id, (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @user, NULL, 4, 'Admin test', @approved)",
             new { id, user = TestData.CustomerId, approved });
         return id;
     }

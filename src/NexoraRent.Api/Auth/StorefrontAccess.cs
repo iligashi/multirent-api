@@ -12,8 +12,10 @@ namespace NexoraRent.Api.Auth;
 /// <item>Without it: the tenant that owns the existing data (<see cref="IDataTenant"/>), as the
 /// single-company site works today, unless <see cref="StorefrontEdge.RequireHost"/> is set.</item>
 /// </list>
-/// Transitional: a host of any other tenant is a 404 too, until customers have an account per
-/// tenant (ADR 4); today one customer login would work in every store.
+/// A customer's token works only in its own tenant's stores: 401 "Invalid token" in any other.
+/// <see cref="RequireCustomer"/> makes a route a customer's own (staff identities do not book).
+/// Transitional: a host of any other tenant than <see cref="IDataTenant"/> is a 404 too, until
+/// repositories serve every tenant.
 /// </summary>
 internal static class StorefrontAccess
 {
@@ -23,6 +25,15 @@ internal static class StorefrontAccess
     public static TBuilder RequireStorefront<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(new StorefrontFilter());
+
+    /// <summary>A route of a signed-in customer of the store's tenant: 403 for a staff token.</summary>
+    public static TBuilder RequireCustomer<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.RequireAuthorization();
+        builder.AddEndpointFilter(new CustomerFilter());
+        return builder;
+    }
 
     internal static string? Get(HttpContext context) => context.Items[TenantItem] as string;
 
@@ -70,9 +81,23 @@ internal static class StorefrontAccess
                 return ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, "Store not available");
             }
 
+            // A customer of another tenant: the token is not valid here (ADR 4).
+            if (http.CurrentUser() is { IsCustomer: true } customer && !string.Equals(customer.TenantId, tenantId, StringComparison.Ordinal))
+            {
+                return ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Invalid token");
+            }
+
             http.Items[TenantItem] = tenantId;
             return await next(context);
         }
+    }
+
+    private sealed class CustomerFilter : IEndpointFilter
+    {
+        public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
+            context.HttpContext.CurrentUser() is { IsCustomer: true }
+                ? next(context)
+                : ValueTask.FromResult<object?>(ErrorHandling.Error(StatusCodes.Status403Forbidden, "Customer account required"));
     }
 }
 

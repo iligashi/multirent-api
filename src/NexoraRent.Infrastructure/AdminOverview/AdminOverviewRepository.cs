@@ -10,15 +10,11 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
 {
     private const string Earning = "('confirmed', 'completed', 'active')";
 
-    /// <summary>
-    /// Customers are still rows of the global <c>users</c> table until they move to
-    /// <c>customer_accounts</c> (ADR 4); until then every customer belongs to the one tenant that
-    /// owns the existing data, the only tenant staff can work in (<c>IDataTenant</c>).
-    /// </summary>
+    /// <summary>A tenant's customers are its <c>customer_accounts</c> (ADR 4).</summary>
     private static class CustomerSql
     {
         public const string NewThisMonth =
-            "SELECT COUNT(*) FROM users WHERE role = 'customer' AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')";
+            "SELECT COUNT(*) FROM customer_accounts WHERE tenant_id = @tenantId AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')";
     }
 
     public async Task<Dashboard> DashboardAsync(string tenantId, CancellationToken cancellationToken)
@@ -99,9 +95,9 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
                    COUNT(r.id) AS total_bookings,
                    COALESCE(SUM(r.total_price), 0) AS total_spent,
                    MAX(r.created_at) AS last_booking
-            FROM users u
-            LEFT JOIN reservations r ON r.tenant_id = @tenantId AND r.user_id = u.id
-            WHERE u.role = 'customer' {filter}
+            FROM customer_accounts u
+            LEFT JOIN reservations r ON r.tenant_id = u.tenant_id AND r.customer_account_id = u.id
+            WHERE u.tenant_id = @tenantId {filter}
             GROUP BY u.id
             ORDER BY u.created_at DESC, u.id
             LIMIT @Limit OFFSET @Offset
@@ -115,8 +111,8 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var customer = await connection.QuerySingleOrDefaultAsync<CustomerProfile>(new CommandDefinition(
-            "SELECT id, first_name, last_name, email, phone, created_at FROM users WHERE id = @id AND role = 'customer'",
-            new { id },
+            "SELECT id, first_name, last_name, email, phone, created_at FROM customer_accounts WHERE tenant_id = @tenantId AND id = @id",
+            new { tenantId, id },
             cancellationToken: cancellationToken));
         if (customer is null)
         {
@@ -128,7 +124,7 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
             SELECT {ReservationSql.Columns}, c.brand, c.model
             FROM reservations r
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-            WHERE r.tenant_id = @tenantId AND r.user_id = @id
+            WHERE r.tenant_id = @tenantId AND r.customer_account_id = @id
             ORDER BY r.created_at DESC, r.id
             """,
             new { tenantId, id },

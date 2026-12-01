@@ -49,7 +49,7 @@ public class CustomerAccountsBackfillTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task A_change_to_a_customer_in_users_is_copied_and_a_second_run_changes_nothing()
+    public async Task A_late_sign_up_is_copied_once_and_the_account_is_not_overwritten_afterwards()
     {
         await using var db = await api.OpenDatabaseAsync();
         var id = Guid.NewGuid().ToString();
@@ -61,14 +61,13 @@ public class CustomerAccountsBackfillTests(ApiFixture api)
             // A sign-up without bookings, made after the last run, is reported until the next one.
             Assert.True((await CustomerAccountsBackfill.CountUnlinkedAsync(db, Cancel))["users"] >= 1);
 
-            await TenancyBackfill.RunAsync(db, Cancel);
-            await db.ExecuteAsync("UPDATE users SET password_hash = 'hash-2', phone = '+38349000000' WHERE id = @id", new { id });
-
             Assert.True((await TenancyBackfill.RunAsync(db, Cancel)).CustomerRowsSynced >= 1);
-            Assert.Equal(("hash-2", "+38349000000"), await db.QuerySingleAsync<(string, string)>(
-                "SELECT password_hash, phone FROM customer_accounts WHERE id = @id", new { id }));
 
+            // Since the cutover the account is the customer's record: users is never copied over it again.
+            await db.ExecuteAsync("UPDATE users SET password_hash = 'hash-2', phone = '+38349000000' WHERE id = @id", new { id });
             Assert.Equal(0, (await TenancyBackfill.RunAsync(db, Cancel)).CustomerRowsSynced);
+            Assert.Equal(("hash-1", (string?)null), await db.QuerySingleAsync<(string, string?)>(
+                "SELECT password_hash, phone FROM customer_accounts WHERE id = @id", new { id }));
             Assert.Empty(await CustomerAccountsBackfill.CountUnlinkedAsync(db, Cancel));
         }
         finally

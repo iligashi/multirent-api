@@ -37,6 +37,9 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
     /// </summary>
     public const string TenancyEnforceMigration = "008_tenancy_enforce.sql";
 
+    /// <summary>The migration after which customers sign in to <c>customer_accounts</c> (ADR 4, cutover).</summary>
+    public const string CustomerCutoverMigration = "010_customer_accounts_cutover.sql";
+
     /// <summary>The embedded migrations, in the order they are applied.</summary>
     public static IReadOnlyList<Migration> All { get; } = Load();
 
@@ -129,6 +132,21 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
                     }
 
                     tenancyChecked = true;
+                }
+
+                // Customers sign in to customer_accounts from this file on: each must have one,
+                // and each customer row must point at it (ADR 4). 009 has run by now, so the
+                // backfill can link them.
+                if (migration.Name == CustomerCutoverMigration)
+                {
+                    await BackfillAsync(connection, cancellationToken);
+                    var unlinked = await CustomerAccountsBackfill.CountUnlinkedAsync(connection, cancellationToken);
+                    if (unlinked.Count > 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"{migration.Name} needs a customer account for every customer. Not covered: "
+                            + string.Join(", ", unlinked.Select(table => $"{table.Key}={table.Value}")));
+                    }
                 }
 
                 // One file is one multi-statement command, as mysql2's multipleStatements ran it.

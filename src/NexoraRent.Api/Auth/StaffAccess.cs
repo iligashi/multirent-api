@@ -53,6 +53,12 @@ internal static class StaffAccess
                 return ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Authentication required");
             }
 
+            // A customer account is never staff, whatever its id (migrated customers kept their users id).
+            if (user.IsCustomer)
+            {
+                return AdminRequired;
+            }
+
             var memberships = await http.RequestServices.GetRequiredService<IMembershipRepository>()
                 .ListActiveAsync(user.Id, http.RequestAborted);
 

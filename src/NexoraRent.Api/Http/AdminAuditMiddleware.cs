@@ -82,7 +82,8 @@ internal sealed partial class AdminAuditMiddleware(
                     // The tenant the staff filter resolved; a refused request (no membership) has none.
                     tenantId = context.StaffOrNull()?.TenantId,
                     requestId = context.TraceIdentifier,
-                    userId = context.CurrentUser()?.Id,
+                    // user_id references users: a customer account (refused by the staff filter anyway) is not one.
+                    userId = context.CurrentUser() is { IsCustomer: false } staff ? staff.Id : null,
                     method = context.Request.Method,
                     path,
                     statusCode = context.Response.StatusCode,

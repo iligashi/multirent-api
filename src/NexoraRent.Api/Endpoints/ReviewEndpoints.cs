@@ -10,8 +10,8 @@ internal static class ReviewEndpoints
     public static RouteGroupBuilder MapReviewEndpoints(this RouteGroupBuilder api)
     {
         api.MapPost("/reviews", CreateAsync)
-            .RequireAuthorization()
             .RequireStorefront()
+            .RequireCustomer()
             .WithTags("Reviews")
             .WithName("CreateReview");
 

@@ -6,17 +6,19 @@ namespace NexoraRent.Infrastructure.Migrations;
 /// <summary>
 /// Customer accounts, step 2 (backfill) of docs/adr/0004-staff-identity-and-customer-accounts.md,
 /// for the initial tenant while <c>users.role</c> still tells customers from staff. Run by
-/// <see cref="TenancyBackfill"/>; safe to run any number of times, and every deploy runs it again
-/// until the cutover, because the code still registers customers in <c>users</c>.
+/// <see cref="TenancyBackfill"/>; safe to run any number of times. After the cutover it only takes
+/// over what the previous release still wrote to <c>users</c> while the cutover was deployed.
 /// <list type="number">
-/// <item>Each <c>role = customer</c> user has a customer account with the <b>same id</b> and the
-/// same email, password hash and profile; later changes in <c>users</c> are copied over.</item>
+/// <item>Each <c>role = customer</c> user without one gets a customer account with the <b>same
+/// id</b>, email, password hash and profile. Since the cutover the account, not <c>users</c>, is
+/// what customers change, so an existing account is never overwritten.</item>
 /// <item>A staff user with customer history (reservations, reviews, a loyalty account,
 /// notification log rows) gets a customer account of its own with a new id, staff identities never
 /// book. It starts with the staff user's password hash and is not synced afterwards.</item>
-/// <item>Every <c>user_id</c> in those tables gets the <c>customer_account_id</c> of the account
-/// with the user's email in the row's tenant. Emails are unique in <c>users</c>, so the match is
-/// one account.</item>
+/// <item>Every <c>user_id</c> in those tables without a <c>customer_account_id</c> gets the one of
+/// the account with the user's email in the row's tenant. Emails are unique in <c>users</c>, so the
+/// match is one account. A row already linked is left alone: since the cutover a customer can change
+/// the account's email.</item>
 /// </list>
 /// </summary>
 public static class CustomerAccountsBackfill
@@ -24,7 +26,7 @@ public static class CustomerAccountsBackfill
     /// <summary>The tables whose <c>user_id</c> is a customer, linked to <c>customer_account_id</c>.</summary>
     public static IReadOnlyList<string> CustomerTables { get; } = ["reservations", "reviews", "loyalty_accounts", "notification_log"];
 
-    /// <summary>Rows created or changed: accounts added or synced, references linked.</summary>
+    /// <summary>Rows created or changed: accounts added, references linked.</summary>
     public static async Task<int> RunAsync(MySqlConnection connection, string tenantId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -47,28 +49,16 @@ public static class CustomerAccountsBackfill
               AND NOT EXISTS (SELECT 1 FROM customer_accounts c WHERE c.tenant_id = @tenantId AND c.email = u.email)
             """, parameters, transaction, cancellationToken: cancellationToken));
 
-        // Only real differences, so a run without changes reports none.
-        changed += await connection.ExecuteAsync(new CommandDefinition("""
-            UPDATE customer_accounts c JOIN users u ON u.id = c.id
-            SET c.email = u.email, c.password_hash = u.password_hash, c.first_name = u.first_name,
-                c.last_name = u.last_name, c.phone = u.phone, c.avatar_url = u.avatar_url,
-                c.is_verified = COALESCE(u.is_verified, false)
-            WHERE c.tenant_id = @tenantId AND u.role = 'customer'
-              AND NOT (c.email <=> u.email AND c.password_hash <=> u.password_hash AND c.first_name <=> u.first_name
-                       AND c.last_name <=> u.last_name AND c.phone <=> u.phone AND c.avatar_url <=> u.avatar_url
-                       AND c.is_verified <=> COALESCE(u.is_verified, false))
-            """, parameters, transaction, cancellationToken: cancellationToken));
-
         changed += await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name, phone, avatar_url, is_verified)
             SELECT UUID(), @tenantId, u.email, u.password_hash, u.first_name, u.last_name, u.phone, u.avatar_url, COALESCE(u.is_verified, false)
             FROM users u
             WHERE u.role <> 'customer'
               AND NOT EXISTS (SELECT 1 FROM customer_accounts c WHERE c.tenant_id = @tenantId AND c.email = u.email)
-              AND (EXISTS (SELECT 1 FROM reservations r WHERE r.tenant_id = @tenantId AND r.user_id = u.id)
-                   OR EXISTS (SELECT 1 FROM reviews r WHERE r.tenant_id = @tenantId AND r.user_id = u.id)
-                   OR EXISTS (SELECT 1 FROM loyalty_accounts l WHERE l.tenant_id = @tenantId AND l.user_id = u.id)
-                   OR EXISTS (SELECT 1 FROM notification_log n WHERE n.tenant_id = @tenantId AND n.user_id = u.id))
+              AND (EXISTS (SELECT 1 FROM reservations r WHERE r.tenant_id = @tenantId AND r.user_id = u.id AND r.customer_account_id IS NULL)
+                   OR EXISTS (SELECT 1 FROM reviews r WHERE r.tenant_id = @tenantId AND r.user_id = u.id AND r.customer_account_id IS NULL)
+                   OR EXISTS (SELECT 1 FROM loyalty_accounts l WHERE l.tenant_id = @tenantId AND l.user_id = u.id AND l.customer_account_id IS NULL)
+                   OR EXISTS (SELECT 1 FROM notification_log n WHERE n.tenant_id = @tenantId AND n.user_id = u.id AND n.customer_account_id IS NULL))
             """, parameters, transaction, cancellationToken: cancellationToken));
 
         foreach (var table in CustomerTables)
@@ -78,7 +68,7 @@ public static class CustomerAccountsBackfill
                 JOIN users u ON u.id = t.user_id
                 JOIN customer_accounts c ON c.tenant_id = t.tenant_id AND c.email = u.email
                 SET t.customer_account_id = c.id
-                WHERE t.tenant_id = @tenantId AND NOT (t.customer_account_id <=> c.id)
+                WHERE t.tenant_id = @tenantId AND t.customer_account_id IS NULL
                 """, parameters, transaction, commandTimeout: 0, cancellationToken: cancellationToken));
         }
 

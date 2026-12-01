@@ -26,7 +26,7 @@ public class AdminPricingApiTests(ApiFixture api)
     [Fact]
     public async Task Staff_can_read_but_only_managers_and_owners_can_change_rules()
     {
-        var customer = await SendAsync(HttpMethod.Get, "/api/v1/admin/pricing/rules", TestData.AccessToken(TestData.CustomerId));
+        var customer = await SendAsync(HttpMethod.Get, "/api/v1/admin/pricing/rules", TestData.CustomerToken(TestData.CustomerId));
         Assert.Equal(HttpStatusCode.Forbidden, customer.StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/pricing/rules", Staff)).StatusCode);

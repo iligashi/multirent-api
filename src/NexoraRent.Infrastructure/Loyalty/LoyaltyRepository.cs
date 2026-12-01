@@ -9,7 +9,7 @@ namespace NexoraRent.Infrastructure.Loyalty;
 /// <summary>Mirrors <c>server/src/routes/admin.loyalty.routes.js</c> in the Express API.</summary>
 public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoyaltyRepository
 {
-    private const string AccountColumns = "la.id, la.user_id, la.points_balance, la.lifetime_points, la.tier, la.created_at, la.updated_at";
+    private const string AccountColumns = "la.id, la.customer_account_id AS user_id, la.points_balance, la.lifetime_points, la.tier, la.created_at, la.updated_at";
     private const string AccountWithUserColumns = AccountColumns + ", u.first_name, u.last_name, u.email";
     private const string RewardColumns = "id, name, description, type, value, points_cost, is_active, min_tier";
     private const int TransactionLimit = 50;
@@ -21,7 +21,7 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
             $"""
             SELECT {AccountWithUserColumns}
             FROM loyalty_accounts la
-            JOIN users u ON u.id = la.user_id
+            JOIN customer_accounts u ON u.tenant_id = la.tenant_id AND u.id = la.customer_account_id
             WHERE la.tenant_id = @tenantId
             ORDER BY la.lifetime_points DESC
             """,
@@ -34,7 +34,7 @@ public sealed class LoyaltyRepository(MySqlConnectionFactory connections) : ILoy
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var account = await connection.QuerySingleOrDefaultAsync<LoyaltyAccountWithUser>(new CommandDefinition(
-            $"SELECT {AccountWithUserColumns} FROM loyalty_accounts la JOIN users u ON u.id = la.user_id WHERE la.tenant_id = @tenantId AND la.id = @id",
+            $"SELECT {AccountWithUserColumns} FROM loyalty_accounts la JOIN customer_accounts u ON u.tenant_id = la.tenant_id AND u.id = la.customer_account_id WHERE la.tenant_id = @tenantId AND la.id = @id",
             new { tenantId, id },
             cancellationToken: cancellationToken));
         if (account is null)

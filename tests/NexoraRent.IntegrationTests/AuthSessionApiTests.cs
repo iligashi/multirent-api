@@ -3,18 +3,24 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Dapper;
 using MySqlConnector;
 
 namespace NexoraRent.IntegrationTests;
 
 /// <summary>
-/// Register, login, refresh and logout against MySQL, with the cookie and token rules of
-/// <c>server/src/routes/auth.routes.js</c>. Each test signs up its own user, so tests do not share sessions.
+/// Register, login, refresh and logout against MySQL, with the cookie rules of
+/// <c>server/src/routes/auth.routes.js</c>: customers in their store's <c>customer_accounts</c>,
+/// staff at <c>/auth/staff/*</c> (docs/adr/0004-staff-identity-and-customer-accounts.md). Each test
+/// signs up its own user, so tests do not share sessions.
 /// </summary>
 public class AuthSessionApiTests(ApiFixture api)
 {
     private const string Password = "long-enough-password";
     private const string LegacyUserPassword = "correct horse battery staple";
+
+    // The seed's bcrypt hash of LegacyUserPassword, made by Express.
+    private const string LegacyUserHash = "$2a$12$PSPRUFzAiMBKknv4s/E7oO6mniEytDIPCmM/hxiNHQt0sdvCdANLC";
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -44,13 +50,21 @@ public class AuthSessionApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Access_tokens_carry_only_what_express_puts_in_them()
+    public async Task A_customer_token_names_the_account_and_its_tenant()
     {
         var body = await ReadAsync(await RegisterAsync(NewEmail()));
         var payload = DecodePayload(body.GetProperty("accessToken").GetString()!);
 
-        Assert.Equal(["exp", "iat", "userId"], payload.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["exp", "iat", "tid", "typ", "userId"], payload.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal("customer", payload.GetProperty("typ").GetString());
+        Assert.Equal(TestData.TenantId, payload.GetProperty("tid").GetString());
+        Assert.Equal(body.GetProperty("user").GetProperty("id").GetString(), payload.GetProperty("userId").GetString());
         Assert.Equal(15 * 60, payload.GetProperty("exp").GetInt64() - payload.GetProperty("iat").GetInt64());
+
+        await using var db = await api.OpenDatabaseAsync();
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM customer_accounts WHERE id = @id AND tenant_id = @tenant",
+            new { id = payload.GetProperty("userId").GetString(), tenant = TestData.TenantId }));
     }
 
     [Fact]
@@ -234,13 +248,135 @@ public class AuthSessionApiTests(ApiFixture api)
         Assert.Equal("+38344111222", user.GetProperty("phone").GetString());
     }
 
+    [Fact]
+    public async Task Loyalty_returns_the_account_or_the_default()
+    {
+        // The owner's points moved to its customer account at the backfill; the staff identity has none.
+        await using var db = await api.OpenDatabaseAsync();
+        var ownerAccount = await db.ExecuteScalarAsync<string>(
+            "SELECT c.id FROM customer_accounts c JOIN users u ON u.email = c.email WHERE u.id = @owner", new { owner = TestData.OwnerId });
+
+        await AssertLoyaltyAsync(TestData.CustomerToken(ownerAccount!), 340, "gold");
+        await AssertLoyaltyAsync(TestData.CustomerToken(TestData.CustomerId), 0, "bronze");
+        await AssertLoyaltyAsync(TestData.AccessToken(TestData.OwnerId), 0, "bronze");
+    }
+
+    [Fact]
+    public async Task Staff_sign_in_at_their_own_endpoint_with_their_own_cookie()
+    {
+        await using var staff = await StaffUser.CreateAsync(api, LegacyUserHash, membership: true);
+
+        var login = await PostJsonAsync("/api/v1/auth/staff/login", JsonSerializer.Serialize(new { email = staff.Email, password = LegacyUserPassword }));
+
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var body = await ReadAsync(login);
+        Assert.Equal("staff", body.GetProperty("user").GetProperty("role").GetString());
+        var payload = DecodePayload(body.GetProperty("accessToken").GetString()!);
+        Assert.Equal(["exp", "iat", "typ", "userId"], payload.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal("staff", payload.GetProperty("typ").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(body.GetProperty("accessToken").GetString()!)).StatusCode);
+
+        var token = RefreshToken(login, RefreshCookie.Staff);
+        Assert.Contains("path=/api/v1/auth", RefreshCookieHeader(login, RefreshCookie.Staff), StringComparison.OrdinalIgnoreCase);
+
+        // A staff session renews only at the staff endpoint, a customer's only at the store's.
+        var asCustomer = await SendWithCookieAsync("/api/v1/auth/refresh", token, ApiFixture.ClientOrigin);
+        Assert.Equal(HttpStatusCode.Unauthorized, asCustomer.StatusCode);
+        Assert.Equal("Invalid refresh token", (await ReadAsync(asCustomer)).GetProperty("error").GetString());
+        var renewed = await SendWithCookieAsync("/api/v1/auth/staff/refresh", token, ApiFixture.ClientOrigin, RefreshCookie.Staff);
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+
+        var customerToken = RefreshToken(await RegisterAsync(NewEmail()));
+        var crossed = await SendWithCookieAsync("/api/v1/auth/staff/refresh", customerToken, ApiFixture.ClientOrigin, RefreshCookie.Staff);
+        Assert.Equal("Invalid refresh token", (await ReadAsync(crossed)).GetProperty("error").GetString());
+
+        // A staff identity is not a customer of the store.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(staff.Email, LegacyUserPassword)).StatusCode);
+
+        var logout = await SendWithCookieAsync("/api/v1/auth/staff/logout", RefreshToken(renewed, RefreshCookie.Staff), ApiFixture.ClientOrigin, RefreshCookie.Staff);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await SendWithCookieAsync("/api/v1/auth/staff/refresh", RefreshToken(renewed, RefreshCookie.Staff), ApiFixture.ClientOrigin, RefreshCookie.Staff)).StatusCode);
+    }
+
     [Theory]
-    [InlineData(TestData.OwnerId, 340, "gold")]
-    [InlineData(TestData.CustomerId, 0, "bronze")]
-    public async Task Loyalty_returns_the_account_or_the_default(string userId, int points, string tier)
+    [InlineData("legacy@example.test")] // a customer
+    [InlineData(null)] // staff without an active membership
+    public async Task Staff_sign_in_needs_an_active_membership(string? email)
+    {
+        await using var staff = await StaffUser.CreateAsync(api, LegacyUserHash, membership: false);
+
+        var response = await PostJsonAsync("/api/v1/auth/staff/login", JsonSerializer.Serialize(new { email = email ?? staff.Email, password = LegacyUserPassword }));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Invalid email or password", (await ReadAsync(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task A_customer_signed_up_by_the_previous_release_is_taken_over_on_first_sign_in()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var signedIn = Guid.NewGuid().ToString();
+        var registering = Guid.NewGuid().ToString();
+        var emails = new { signedIn = $"late-{signedIn[..8]}@example.test", registering = $"late-{registering[..8]}@example.test" };
+        await db.ExecuteAsync("""
+            INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES
+              (@signedIn, @signedInEmail, @hash, 'Late', 'Signup', 'customer'),
+              (@registering, @registeringEmail, @hash, 'Late', 'Signup', 'customer')
+            """, new { signedIn, registering, signedInEmail = emails.signedIn, registeringEmail = emails.registering, hash = LegacyUserHash });
+        try
+        {
+            var login = await LoginAsync(emails.signedIn, LegacyUserPassword);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            Assert.Equal(signedIn, (await ReadAsync(login)).GetProperty("user").GetProperty("id").GetString());
+
+            var register = await RegisterAsync(emails.registering);
+            Assert.Equal(HttpStatusCode.Conflict, register.StatusCode);
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM customer_accounts WHERE id = @registering", new { registering }));
+        }
+        finally
+        {
+            await db.ExecuteAsync("""
+                DELETE FROM customer_accounts WHERE id IN (@signedIn, @registering);
+                DELETE FROM users WHERE id IN (@signedIn, @registering);
+                """, new { signedIn, registering });
+        }
+    }
+
+    [Fact]
+    public async Task A_customer_token_works_only_in_its_own_tenants_stores()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var tenantId = Guid.NewGuid().ToString();
+        var customerId = Guid.NewGuid().ToString();
+        await db.ExecuteAsync("""
+            INSERT INTO tenants (id, slug, name, status, created_at)
+            VALUES (@tenantId, @slug, 'Other store', 'active', CURRENT_TIMESTAMP + INTERVAL 1 DAY);
+            INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name)
+            VALUES (@customerId, @tenantId, 'customer@example.test', 'x', 'Other', 'Store');
+            """, new { tenantId, slug = $"other-{tenantId[..8]}", customerId });
+        try
+        {
+            var token = TestData.CustomerToken(customerId, tenantId: tenantId);
+
+            // Its own record is the token's; the store here belongs to another tenant.
+            Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(token)).StatusCode);
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/v1/auth/me/loyalty", UriKind.Relative));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var response = await Client.SendAsync(request, Cancel);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal("Invalid token", (await ReadAsync(response)).GetProperty("error").GetString());
+        }
+        finally
+        {
+            await db.ExecuteAsync("DELETE FROM customer_accounts WHERE id = @customerId; DELETE FROM tenants WHERE id = @tenantId;", new { customerId, tenantId });
+        }
+    }
+
+    private async Task AssertLoyaltyAsync(string token, int points, string tier)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/v1/auth/me/loyalty", UriKind.Relative));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestData.AccessToken(userId));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await Client.SendAsync(request, Cancel);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -272,12 +408,12 @@ public class AuthSessionApiTests(ApiFixture api)
     private async Task<HttpResponseMessage> PostJsonAsync(string path, string json) =>
         await Client.PostAsync(new Uri(path, UriKind.Relative), new StringContent(json, Encoding.UTF8, "application/json"), Cancel);
 
-    private async Task<HttpResponseMessage> SendWithCookieAsync(string path, string? token, string? origin)
+    private async Task<HttpResponseMessage> SendWithCookieAsync(string path, string? token, string? origin, string cookie = RefreshCookie.Customer)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative));
         if (token is not null)
         {
-            request.Headers.Add("Cookie", $"refreshToken={token}");
+            request.Headers.Add("Cookie", $"{cookie}={token}");
         }
 
         if (origin is not null)
@@ -295,15 +431,15 @@ public class AuthSessionApiTests(ApiFixture api)
         return await Client.SendAsync(request, Cancel);
     }
 
-    private static string RefreshCookieHeader(HttpResponseMessage response) =>
+    private static string RefreshCookieHeader(HttpResponseMessage response, string cookie = RefreshCookie.Customer) =>
         response.Headers.TryGetValues("Set-Cookie", out var values)
-            ? values.Single(v => v.StartsWith("refreshToken=", StringComparison.Ordinal))
+            ? values.Single(v => v.StartsWith($"{cookie}=", StringComparison.Ordinal))
             : throw new Xunit.Sdk.XunitException("No Set-Cookie header");
 
-    private static string RefreshToken(HttpResponseMessage response)
+    private static string RefreshToken(HttpResponseMessage response, string cookie = RefreshCookie.Customer)
     {
-        var header = RefreshCookieHeader(response);
-        return header["refreshToken=".Length..header.IndexOf(';', StringComparison.Ordinal)];
+        var header = RefreshCookieHeader(response, cookie);
+        return header[(cookie.Length + 1)..header.IndexOf(';', StringComparison.Ordinal)];
     }
 
     private static JsonElement DecodePayload(string jwt)
@@ -315,4 +451,50 @@ public class AuthSessionApiTests(ApiFixture api)
 
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>(Cancel);
+
+    private static class RefreshCookie
+    {
+        public const string Customer = "refreshToken";
+        public const string Staff = "staffRefreshToken";
+    }
+
+    /// <summary>A staff user with a password, optionally an active member of the seed's tenant; deleted afterwards.</summary>
+    private sealed class StaffUser : IAsyncDisposable
+    {
+        private readonly MySqlConnection db;
+
+        private StaffUser(MySqlConnection db, string id, string email)
+        {
+            this.db = db;
+            Id = id;
+            Email = email;
+        }
+
+        public string Id { get; }
+        public string Email { get; }
+
+        public static async Task<StaffUser> CreateAsync(ApiFixture api, string passwordHash, bool membership)
+        {
+            var db = await api.OpenDatabaseAsync();
+            var id = Guid.NewGuid().ToString();
+            var email = $"staff-{id[..8]}@example.test";
+            await db.ExecuteAsync(
+                "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@id, @email, @passwordHash, 'Staff', 'Login', 'staff')",
+                new { id, email, passwordHash });
+            if (membership)
+            {
+                await db.ExecuteAsync(
+                    "INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES (UUID(), @tenantId, @id, 'active')",
+                    new { tenantId = TestData.TenantId, id });
+            }
+
+            return new StaffUser(db, id, email);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await db.ExecuteAsync("DELETE FROM users WHERE id = @Id", new { Id });
+            await db.DisposeAsync();
+        }
+    }
 }
