@@ -10,7 +10,11 @@
 -- The composite keys added here repeat their ON DELETE action, so a delete behaves as before.
 -- Rebuilding keys copies each table: run `migrate` in a quiet moment.
 
--- 1. tenant_id NOT NULL on every tenant-owned table.
+-- 1. tenant_id NOT NULL on every tenant-owned table. A table that must be copied for this (cars,
+-- with its FULLTEXT index) refuses to change a foreign-key column while foreign key checks are on.
+-- Only the NULL-ability changes here, and the runner has checked there are no NULLs, so the checks
+-- are off for this section only; the keys of sections 2-4 are added, and validated, with them on.
+SET FOREIGN_KEY_CHECKS = 0;
 ALTER TABLE locations MODIFY tenant_id CHAR(36) NOT NULL;
 ALTER TABLE cars MODIFY tenant_id CHAR(36) NOT NULL;
 ALTER TABLE car_images MODIFY tenant_id CHAR(36) NOT NULL;
@@ -34,6 +38,7 @@ ALTER TABLE notification_log MODIFY tenant_id CHAR(36) NOT NULL;
 ALTER TABLE delivery_assignments MODIFY tenant_id CHAR(36) NOT NULL;
 ALTER TABLE driver_locations MODIFY tenant_id CHAR(36) NOT NULL;
 ALTER TABLE admin_audit_log MODIFY tenant_id CHAR(36) NOT NULL;
+SET FOREIGN_KEY_CHECKS = 1;
 
 -- 2. Business keys unique per tenant instead of globally. The unnamed UNIQUE columns of
 -- 001/002 got their column's name as index name.
