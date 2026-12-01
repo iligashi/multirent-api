@@ -7,8 +7,16 @@ namespace NexoraRent.IntegrationTests;
 
 /// <summary>
 /// The tenancy backfill (docs/adr/0007-tenant-aware-keys.md, step 2) on the seeded database.
-/// The tests run one after another (one class), and the users they change are their own.
+/// The users they change are their own. They run on their own, after the other tests: the
+/// backfill touches every table, and the tests add a second tenant for a moment.
 /// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class TenancyBackfillRuns
+{
+    public const string Name = "Tenancy backfill";
+}
+
+[Collection(TenancyBackfillRuns.Name)]
 public class TenancyBackfillTests(ApiFixture api)
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
@@ -91,6 +99,39 @@ public class TenancyBackfillTests(ApiFixture api)
         await TenancyBackfill.RunAsync(db, Cancel);
         Assert.Equal("active", await MembershipStatusAsync(db, userId));
         Assert.Equal([TenantRoles.DeliveryDriver], await RolesAsync(db, userId));
+    }
+
+    [Fact]
+    public async Task A_tenant_created_before_the_company_name_existed_takes_it_later()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var tenantId = await db.ExecuteScalarAsync<string>("SELECT id FROM tenants");
+        // As after `migrate` on an empty database: the placeholder name, no domain yet.
+        await db.ExecuteAsync("""
+            UPDATE tenants SET name = 'NexoraRent', slug = 'nexorarent' WHERE id = @tenantId;
+            UPDATE legal_entities SET legal_name = 'NexoraRent' WHERE tenant_id = @tenantId;
+            UPDATE brands SET name = 'NexoraRent', slug = 'nexorarent' WHERE tenant_id = @tenantId;
+            INSERT INTO settings (`key`, `value`) VALUES ('company_name', '"Drini Rentals"');
+            """, new { tenantId });
+        try
+        {
+            await TenancyBackfill.RunAsync(db, Cancel);
+
+            Assert.Equal(("Drini Rentals", "drini-rentals"), await db.QuerySingleAsync<(string, string)>("SELECT name, slug FROM tenants WHERE id = @tenantId", new { tenantId }));
+            Assert.Equal(("Drini Rentals", "drini-rentals"), await db.QuerySingleAsync<(string, string)>("SELECT name, slug FROM brands WHERE tenant_id = @tenantId", new { tenantId }));
+            Assert.Equal("Drini Rentals", await db.ExecuteScalarAsync<string>("SELECT legal_name FROM legal_entities WHERE tenant_id = @tenantId", new { tenantId }));
+
+            // A name someone chose is never overwritten.
+            await db.ExecuteAsync("UPDATE tenants SET name = 'Chosen' WHERE id = @tenantId", new { tenantId });
+            await db.ExecuteAsync("UPDATE settings SET `value` = '\"Other\"' WHERE `key` = 'company_name'");
+            await TenancyBackfill.RunAsync(db, Cancel);
+            Assert.Equal("Chosen", await db.ExecuteScalarAsync<string>("SELECT name FROM tenants WHERE id = @tenantId", new { tenantId }));
+        }
+        finally
+        {
+            // Other tests read the settings.
+            await db.ExecuteAsync("DELETE FROM settings WHERE `key` = 'company_name'");
+        }
     }
 
     [Fact]

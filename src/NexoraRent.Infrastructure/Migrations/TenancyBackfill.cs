@@ -81,36 +81,50 @@ public static class TenancyBackfill
     private const string DefaultName = "NexoraRent";
     private const string FallbackSlug = "main";
     private const int MaxSlugLength = 63;
+    private const int BatchSize = 1000;
+    private const int MaxAttempts = 5;
 
     public static async Task<BackfillResult> RunAsync(MySqlConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
+        // Short transactions and small batches only: `migrate` runs while the previous release
+        // still serves requests, and one long transaction over every table deadlocks with them.
         var tenants = (await connection.QueryAsync<string>(new CommandDefinition(
-            "SELECT id FROM tenants ORDER BY created_at, id LIMIT 2 FOR UPDATE", transaction: transaction, cancellationToken: cancellationToken))).ToList();
+            "SELECT id FROM tenants ORDER BY created_at, id LIMIT 2", cancellationToken: cancellationToken))).ToList();
         if (tenants.Count > 1)
         {
-            await transaction.CommitAsync(cancellationToken);
             return new BackfillResult(null, false, 0, 0);
         }
 
+        var settings = await CompanySettingsAsync(connection, cancellationToken);
         var created = tenants.Count == 0;
-        var tenantId = created ? await CreateInitialTenantAsync(connection, transaction, cancellationToken) : tenants[0];
+        var tenantId = created
+            ? await RetryOnDeadlockAsync(() => CreateInitialTenantAsync(connection, settings, cancellationToken), cancellationToken)
+            : tenants[0];
+        if (!created)
+        {
+            await RetryOnDeadlockAsync(() => NameDefaultTenantAsync(connection, tenantId, settings, cancellationToken), cancellationToken);
+        }
 
         var assigned = 0;
         foreach (var table in TenantOwnedTables)
         {
-            assigned += await connection.ExecuteAsync(new CommandDefinition(
-                $"UPDATE `{table}` SET tenant_id = @tenantId WHERE tenant_id IS NULL",
-                new { tenantId }, transaction, commandTimeout: 0, cancellationToken: cancellationToken));
+            int batch;
+            do
+            {
+                batch = await RetryOnDeadlockAsync(() => connection.ExecuteAsync(new CommandDefinition(
+                    $"UPDATE `{table}` SET tenant_id = @tenantId WHERE tenant_id IS NULL LIMIT {BatchSize}",
+                    new { tenantId }, commandTimeout: 0, cancellationToken: cancellationToken)), cancellationToken);
+                assigned += batch;
+            }
+            while (batch == BatchSize);
         }
 
-        var synced = await HasLegacyRoleColumnAsync(connection, transaction, cancellationToken)
-            ? await SyncLegacyMembershipsAsync(connection, transaction, tenantId, cancellationToken)
+        var synced = await HasLegacyRoleColumnAsync(connection, cancellationToken)
+            ? await RetryOnDeadlockAsync(() => SyncLegacyMembershipsAsync(connection, tenantId, cancellationToken), cancellationToken)
             : 0;
 
-        await transaction.CommitAsync(cancellationToken);
         return new BackfillResult(tenantId, created, assigned, synced);
     }
 
@@ -167,19 +181,21 @@ public static class TenancyBackfill
         return slug.Length == 0 || ReservedSlugs.Contains(slug) ? FallbackSlug : slug;
     }
 
-    private static async Task<string> CreateInitialTenantAsync(MySqlConnection connection, MySqlTransaction transaction, CancellationToken cancellationToken)
-    {
-        var settings = (await connection.QueryAsync<(string Key, string Value)>(new CommandDefinition(
-                "SELECT `key`, `value` FROM settings WHERE `key` IN ('company_name', 'company_address', 'currency')",
-                transaction: transaction, cancellationToken: cancellationToken)))
-            .ToDictionary(row => row.Key, row => JsonString(row.Value), StringComparer.Ordinal);
+    private static async Task<Dictionary<string, string?>> CompanySettingsAsync(MySqlConnection connection, CancellationToken cancellationToken) =>
+        (await connection.QueryAsync<(string Key, string Value)>(new CommandDefinition(
+            "SELECT `key`, `value` FROM settings WHERE `key` IN ('company_name', 'company_address', 'currency')",
+            cancellationToken: cancellationToken)))
+        .ToDictionary(row => row.Key, row => JsonString(row.Value), StringComparer.Ordinal);
 
+    private static async Task<string> CreateInitialTenantAsync(MySqlConnection connection, Dictionary<string, string?> settings, CancellationToken cancellationToken)
+    {
         var name = settings.GetValueOrDefault("company_name") ?? DefaultName;
         var currency = settings.GetValueOrDefault("currency") is { Length: 3 } code ? code.ToUpperInvariant() : "EUR";
         var slug = Slugify(name);
         var tenantId = Guid.NewGuid().ToString();
         var legalEntityId = Guid.NewGuid().ToString();
 
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO tenants (id, slug, name, status) VALUES (@tenantId, @slug, @name, 'active');
             INSERT INTO legal_entities (id, tenant_id, legal_name, address, currency)
@@ -194,23 +210,70 @@ public static class TenancyBackfill
                 brandId = Guid.NewGuid().ToString(),
             },
             transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
 
         return tenantId;
     }
 
-    private static async Task<bool> HasLegacyRoleColumnAsync(MySqlConnection connection, MySqlTransaction transaction, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// A fresh install runs <c>migrate</c> before <c>seed</c>, so the tenant is created before the
+    /// company name exists and gets <see cref="DefaultName"/>. Once the name is set, the tenant, its
+    /// legal entity and its brand take it, and the slugs follow while no domain uses them yet.
+    /// Names anyone changed are left alone.
+    /// </summary>
+    private static async Task<int> NameDefaultTenantAsync(MySqlConnection connection, string tenantId, Dictionary<string, string?> settings, CancellationToken cancellationToken)
+    {
+        if (settings.GetValueOrDefault("company_name") is not { Length: > 0 } name || name == DefaultName)
+        {
+            return 0;
+        }
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var renamed = await connection.ExecuteAsync(new CommandDefinition("""
+            UPDATE tenants SET name = @name,
+              slug = IF(slug = @defaultSlug AND NOT EXISTS (SELECT 1 FROM tenant_domains WHERE tenant_id = @tenantId), @slug, slug)
+            WHERE id = @tenantId AND name = @defaultName;
+            UPDATE legal_entities SET legal_name = @name WHERE tenant_id = @tenantId AND legal_name = @defaultName;
+            UPDATE brands SET name = @name,
+              slug = IF(slug = @defaultSlug AND NOT EXISTS (SELECT 1 FROM tenant_domains WHERE tenant_id = @tenantId), @slug, slug)
+            WHERE tenant_id = @tenantId AND name = @defaultName;
+            """,
+            new { tenantId, name, slug = Slugify(name), defaultName = DefaultName, defaultSlug = Slugify(DefaultName) },
+            transaction, cancellationToken: cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
+        return renamed;
+    }
+
+    /// <summary>Runs <paramref name="step"/> again when InnoDB chose it as a deadlock victim; every step is idempotent.</summary>
+    private static async Task<T> RetryOnDeadlockAsync<T>(Func<Task<T>> step, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await step();
+            }
+            catch (MySqlException exception) when (exception.ErrorCode is MySqlErrorCode.LockDeadlock or MySqlErrorCode.LockWaitTimeout && attempt < MaxAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), cancellationToken);
+            }
+        }
+    }
+
+    private static async Task<bool> HasLegacyRoleColumnAsync(MySqlConnection connection, CancellationToken cancellationToken) =>
         await connection.ExecuteScalarAsync<long>(new CommandDefinition("""
             SELECT COUNT(*) FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'role'
-            """, transaction: transaction, cancellationToken: cancellationToken)) > 0;
+            """, cancellationToken: cancellationToken)) > 0;
 
     /// <summary>
     /// One active membership with exactly the mapped role for each staff user, and a removed
     /// membership (no roles) for anyone who no longer has a staff role. A changed membership gets a
     /// new <c>permissions_version</c>, so cached permissions are dropped.
     /// </summary>
-    private static async Task<int> SyncLegacyMembershipsAsync(MySqlConnection connection, MySqlTransaction transaction, string tenantId, CancellationToken cancellationToken)
+    private static async Task<int> SyncLegacyMembershipsAsync(MySqlConnection connection, string tenantId, CancellationToken cancellationToken)
     {
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         // CASE u.role WHEN 'owner' THEN 'tenant_owner' ... END, from the one mapping in Core.
         var mapping = TenantRoles.FromLegacyUserRole;
         var roleCase = "CASE u.role " + string.Concat(mapping.Keys.Select((_, index) => $"WHEN @legacy{index} THEN @mapped{index} ")) + "END";
@@ -266,6 +329,7 @@ public static class TenancyBackfill
             WHERE m.tenant_id = @tenantId AND u.role IN @staffRoles
             """, parameters, transaction, cancellationToken: cancellationToken));
 
+        await transaction.CommitAsync(cancellationToken);
         return changed;
     }
 
