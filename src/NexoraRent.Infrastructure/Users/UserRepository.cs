@@ -8,7 +8,7 @@ namespace NexoraRent.Infrastructure.Users;
 
 /// <summary>
 /// Staff identities (<c>users</c>). Their <c>role</c> comes from their memberships
-/// (<see cref="TenantRoles.DisplayRole"/>), not from <c>users.role</c>, which the contract step drops.
+/// (<see cref="TenantRoles.DisplayRole"/>); <c>users</c> has no role of its own (ADR 4, contract).
 /// </summary>
 public sealed class UserRepository(MySqlConnectionFactory connections) : IUserRepository
 {

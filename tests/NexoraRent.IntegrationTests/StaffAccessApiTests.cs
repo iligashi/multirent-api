@@ -21,7 +21,7 @@ public class StaffAccessApiTests(ApiFixture api)
     public async Task A_user_without_a_membership_is_refused()
     {
         await using var db = await api.OpenDatabaseAsync();
-        var userId = await CreateUserAsync(db, "staff");
+        var userId = await CreateUserAsync(db);
 
         var response = await GetDashboardAsync(userId);
 
@@ -33,7 +33,7 @@ public class StaffAccessApiTests(ApiFixture api)
     public async Task Access_follows_the_membership_status_on_every_request()
     {
         await using var db = await api.OpenDatabaseAsync();
-        var userId = await CreateUserAsync(db, "staff");
+        var userId = await CreateUserAsync(db);
         var membershipId = await AddMembershipAsync(db, userId, await InitialTenantAsync(db), TenantRoles.LegacyOperationsStaff);
 
         Assert.Equal(HttpStatusCode.OK, (await GetDashboardAsync(userId)).StatusCode);
@@ -46,11 +46,11 @@ public class StaffAccessApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Permissions_come_from_the_membership_roles_not_from_users_role()
+    public async Task Permissions_come_from_the_membership_roles()
     {
         await using var db = await api.OpenDatabaseAsync();
-        // users.role says customer, the membership says content editor.
-        var userId = await CreateUserAsync(db, "customer");
+        // A content editor: the blog, but not the dashboard or the settings.
+        var userId = await CreateUserAsync(db);
         await AddMembershipAsync(db, userId, await InitialTenantAsync(db), TenantRoles.ContentEditor);
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/blog", userId)).StatusCode);
@@ -68,7 +68,7 @@ public class StaffAccessApiTests(ApiFixture api)
     public async Task With_two_companies_the_header_chooses_and_must_name_one_of_them()
     {
         await using var db = await api.OpenDatabaseAsync();
-        var userId = await CreateUserAsync(db, "staff");
+        var userId = await CreateUserAsync(db);
         var initial = await InitialTenantAsync(db);
         var second = await CreateTenantAsync(db, "active");
         var stranger = await CreateTenantAsync(db, "active");
@@ -102,7 +102,7 @@ public class StaffAccessApiTests(ApiFixture api)
     public async Task A_suspended_company_does_not_count_and_a_trial_company_does()
     {
         await using var db = await api.OpenDatabaseAsync();
-        var userId = await CreateUserAsync(db, "staff");
+        var userId = await CreateUserAsync(db);
         var tenant = await CreateTenantAsync(db, "suspended");
         try
         {
@@ -127,7 +127,7 @@ public class StaffAccessApiTests(ApiFixture api)
     public async Task Admin_writes_are_audited_with_their_tenant()
     {
         await using var db = await api.OpenDatabaseAsync();
-        var userId = await CreateUserAsync(db, "staff");
+        var userId = await CreateUserAsync(db);
         var tenant = await InitialTenantAsync(db);
         await AddMembershipAsync(db, userId, tenant, TenantRoles.LegacyOperationsStaff);
         var messageId = Guid.NewGuid().ToString();
@@ -170,12 +170,12 @@ public class StaffAccessApiTests(ApiFixture api)
     private static async Task<string?> ErrorAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("error").GetString();
 
-    private static async Task<string> CreateUserAsync(MySqlConnection db, string role)
+    private static async Task<string> CreateUserAsync(MySqlConnection db)
     {
         var id = Guid.NewGuid().ToString();
         await db.ExecuteAsync(
-            "INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES (@id, @email, 'x', 'Staff', 'Access', @role)",
-            new { id, email = $"staff-access-{id[..8]}@example.test", role });
+            "INSERT INTO users (id, email, password_hash, first_name, last_name) VALUES (@id, @email, 'x', 'Staff', 'Access')",
+            new { id, email = $"staff-access-{id[..8]}@example.test" });
         return id;
     }
 

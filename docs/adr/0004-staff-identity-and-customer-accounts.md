@@ -81,8 +81,16 @@ Existing refresh sessions are revoked once at cutover.
       lands in `users`. Deployed straight over an older release, a customer that release signs
       up between `migrate` and the switch is in `users` only; run `migrate` once more after the
       switch (its backfill copies and links them).
-   2. Migration: drop `user_id` from those tables and `users.role`, and the migrate-time code
-      that reads them (the customer and membership syncs from `users.role`).
+   2. Migration (`011_customer_accounts_contract.sql`): drop `user_id` from those tables
+      (its foreign keys have generated names, so they are looked up by column; the indexes on
+      it are dropped by name first, or the composite loyalty key would become unique on the
+      tenant alone), make `customer_account_id` NOT NULL in reviews and loyalty accounts, drop
+      `users.role`, and give every refresh session a subject type. The migrate-time syncs from
+      `users.role` (customers and staff memberships) go with it, so `migrate` refuses the
+      cutover and this file while a customer, a customer row or a staff user is not carried
+      over: such a database must run the cutover release's `migrate` first. Customers' old
+      `users` rows stay; without a membership they cannot sign in as staff. `seed` gives the
+      owner a membership with the owner role directly.
 
 ## Consequences
 

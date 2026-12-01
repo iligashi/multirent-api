@@ -44,7 +44,7 @@ All current tables already use `CHAR(36)` UUID primary keys (except `admin_audit
 3. **Enforce:** `tenant_id NOT NULL`, composite foreign keys, per-tenant unique keys; the API
    rejects tenantless access. `migrate` runs the backfill right before this file and refuses to
    start it while any row has no tenant, because MySQL cannot roll back a half-applied file.
-4. **Contract:** drop the old single-column keys, `users.role`, and the legacy code paths.
+4. **Contract:** drop the old single-column keys, `users.role` (done with ADR 4, `011`), and the legacy code paths.
 
 Each step is its own migration file and can ship separately; steps 1–2 are safe while the
 current code still runs.

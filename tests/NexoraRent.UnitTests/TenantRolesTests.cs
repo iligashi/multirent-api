@@ -20,10 +20,10 @@ public class TenantRolesTests
     }
 
     [Fact]
-    public void Every_legacy_role_that_could_drive_still_can()
+    public void Every_role_that_could_drive_before_memberships_still_can()
     {
         Assert.Equal(
-            TenantRoles.FromLegacyUserRole.Values.Order(StringComparer.Ordinal),
+            new[] { TenantRoles.Owner, TenantRoles.Administrator, TenantRoles.LegacyOperationsStaff, TenantRoles.DeliveryDriver }.Order(StringComparer.Ordinal),
             TenantRoles.Drivers.Order(StringComparer.Ordinal));
     }
 }
