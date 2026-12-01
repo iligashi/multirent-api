@@ -18,8 +18,13 @@ All current tables already use `CHAR(36)` UUID primary keys (except `admin_audit
 - Every tenant-owned table gets `tenant_id CHAR(36) NOT NULL` referencing `tenants(id)`, and
   `UNIQUE KEY uq_<table>_tenant_id (tenant_id, id)`.
 - Every reference between two tenant-owned tables becomes a composite foreign key:
-  `FOREIGN KEY (tenant_id, car_id) REFERENCES cars (tenant_id, id)`. The old single-column
-  foreign keys are dropped in the same migration.
+  `FOREIGN KEY (tenant_id, car_id) REFERENCES cars (tenant_id, id)`, with the same
+  `ON DELETE` action as the single-column key it replaces. The old single-column foreign keys
+  stay until the contract step, so a delete behaves the same while both exist.
+- A reference that is `ON DELETE SET NULL` cannot be composite: setting it to NULL would also
+  clear the `NOT NULL` tenant_id. These (`loyalty_transactions.reservation_id`,
+  `notification_log.reservation_id`) stay single-column, and the repositories check the
+  tenant. References to `users` stay single-column until customer accounts are split (ADR 4).
 - Business keys that were global become unique per tenant: `reservations.reservation_no`,
   `cars.slug`, `cars.license_plate`, `cars.vin`, `blog_posts.slug`, `settings.key`,
   `loyalty_accounts.user_id`, `notification_templates (type, channel)` and the new
@@ -37,7 +42,8 @@ All current tables already use `CHAR(36)` UUID primary keys (except `admin_audit
 2. **Backfill:** one idempotent migration step creates the initial tenant, its legal entity
    and brand, and sets `tenant_id` on every row; a check query must find zero nulls.
 3. **Enforce:** `tenant_id NOT NULL`, composite foreign keys, per-tenant unique keys; the API
-   rejects tenantless access.
+   rejects tenantless access. `migrate` runs the backfill right before this file and refuses to
+   start it while any row has no tenant, because MySQL cannot roll back a half-applied file.
 4. **Contract:** drop the old single-column keys, `users.role`, and the legacy code paths.
 
 Each step is its own migration file and can ship separately; steps 1–2 are safe while the

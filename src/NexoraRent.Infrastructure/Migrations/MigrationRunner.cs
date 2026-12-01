@@ -31,6 +31,12 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
 {
     private const string ResourcePrefix = "migrations/";
 
+    /// <summary>
+    /// The first migration that needs every tenant-owned row to have a tenant (ADR 7, step 3).
+    /// The backfill runs before it and every later file, and they are refused while rows are left.
+    /// </summary>
+    public const string TenancyEnforceMigration = "008_tenancy_enforce.sql";
+
     /// <summary>The embedded migrations, in the order they are applied.</summary>
     public static IReadOnlyList<Migration> All { get; } = Load();
 
@@ -100,12 +106,28 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
                 new CommandDefinition("SELECT name FROM _migrations", cancellationToken: cancellationToken))).ToHashSet(StringComparer.Ordinal);
 
             var ran = new List<string>();
+            var tenancyChecked = false;
             foreach (var migration in All)
             {
                 if (applied.Contains(migration.Name))
                 {
                     LogAlreadyApplied(migration.Name);
                     continue;
+                }
+
+                // MySQL DDL is not transactional: a file that failed half way cannot simply be
+                // run again. So the tenantless rows that would fail the NOT NULL changes are
+                // assigned, or reported, before the enforce file starts.
+                if (!tenancyChecked && string.CompareOrdinal(migration.Name, TenancyEnforceMigration) >= 0)
+                {
+                    var left = await BackfillAsync(connection, cancellationToken);
+                    if (left.Length > 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"{migration.Name} needs a tenant on every row. Assign these first: {left}");
+                    }
+
+                    tenancyChecked = true;
                 }
 
                 // One file is one multi-statement command, as mysql2's multipleStatements ran it.
@@ -117,13 +139,12 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
                 ran.Add(migration.Name);
             }
 
-            // Still under the migration lock, so two deploys never backfill at once.
-            var backfill = await TenancyBackfill.RunAsync(connection, cancellationToken);
-            LogBackfill(backfill.TenantId ?? "(several tenants)", backfill.TenantCreated, backfill.RowsAssigned, backfill.MembershipsSynced);
-            var unassigned = await TenancyBackfill.CountUnassignedAsync(connection, cancellationToken);
-            if (unassigned.Count > 0)
+            // Still under the migration lock, so two deploys never backfill at once. After the
+            // enforce file no row can lack a tenant; the run still syncs legacy memberships.
+            var unassigned = await BackfillAsync(connection, cancellationToken);
+            if (unassigned.Length > 0)
             {
-                LogUnassigned(string.Join(", ", unassigned.Select(table => $"{table.Key}={table.Value}")));
+                LogUnassigned(unassigned);
             }
 
             return ran;
@@ -133,6 +154,15 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
             // CancellationToken.None: the lock is released even when the run was cancelled.
             await connection.ExecuteAsync("SELECT RELEASE_LOCK(@lockName)", new { lockName });
         }
+    }
+
+    /// <summary>Runs the tenancy backfill; returns the tables that still have tenantless rows, as "table=count, ...".</summary>
+    private async Task<string> BackfillAsync(MySqlConnection connection, CancellationToken cancellationToken)
+    {
+        var backfill = await TenancyBackfill.RunAsync(connection, cancellationToken);
+        LogBackfill(backfill.TenantId ?? "(several tenants)", backfill.TenantCreated, backfill.RowsAssigned, backfill.MembershipsSynced);
+        var unassigned = await TenancyBackfill.CountUnassignedAsync(connection, cancellationToken);
+        return string.Join(", ", unassigned.Select(table => $"{table.Key}={table.Value}"));
     }
 
     private static List<Migration> Load()

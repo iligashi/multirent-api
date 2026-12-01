@@ -10,16 +10,15 @@ folder holds the decisions we take from it and where the work stands.
 | Phase | What | Status |
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
-| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24) |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`) |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
 | 6 | Enterprise readiness | |
 
-Until the enforce migration (per-tenant unique keys, composite foreign keys, the settings key),
-storefront host resolution and the customer-account split are in, only the tenant that owns the
-existing data can be used (`IDataTenant`): staff of any other tenant get 403, and every public
+Until storefront host resolution and the customer-account split are in, only the tenant that
+owns the existing data can be used (`IDataTenant`): staff of any other tenant get 403, and every public
 request belongs to that tenant.
 
 **Release blocker:** no second real rental company until the cross-tenant test matrix

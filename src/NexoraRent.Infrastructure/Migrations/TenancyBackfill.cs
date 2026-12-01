@@ -19,8 +19,9 @@ public sealed record BackfillResult(string? TenantId, bool TenantCreated, int Ro
 /// <list type="number">
 /// <item>Creates the initial tenant, with one legal entity and one brand, when there is none.</item>
 /// <item>While the database has exactly one tenant, gives every tenant-owned row with a NULL
-/// <c>tenant_id</c> to it. Until step 3 makes the column NOT NULL, the current code keeps inserting
-/// rows without one, so every deploy assigns them again.</item>
+/// <c>tenant_id</c> to it. <c>migrate</c> does this right before step 3
+/// (<see cref="MigrationRunner.TenancyEnforceMigration"/>) makes the column NOT NULL; after it,
+/// nothing is left to assign.</item>
 /// <item>While <c>users.role</c> exists, keeps each staff user's membership and role in step with it
 /// (<see cref="TenantRoles.FromLegacyUserRole"/>), so nobody gains or loses access.</item>
 /// </list>

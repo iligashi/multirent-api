@@ -33,13 +33,12 @@ public sealed class SettingsRepository(MySqlConnectionFactory connections) : ISe
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        // One statement per setting, as Express does, but all or nothing. The primary key is still
-        // `key` alone until the enforce migration makes it (tenant_id, key): a key another tenant
-        // already has is left untouched rather than overwritten.
+        // One statement per setting, as Express does, but all or nothing. The primary key is
+        // (tenant_id, key), so only this tenant's value can be replaced.
         await connection.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO settings (tenant_id, `key`, value) VALUES (@TenantId, @Key, @Json)
-            ON DUPLICATE KEY UPDATE value = IF(tenant_id = VALUES(tenant_id), VALUES(value), value)
+            ON DUPLICATE KEY UPDATE value = VALUES(value)
             """,
             settings.Select(setting => new { TenantId = tenantId, setting.Key, setting.Json }),
             transaction,

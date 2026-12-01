@@ -23,9 +23,9 @@ public sealed record StaffContext(string TenantId, string MembershipId, IReadOnl
 }
 
 /// <summary>
-/// Transitional (ADR 7, before "enforce"): the tenant that owns all existing data. Until every
-/// repository filters by <see cref="StaffContext.TenantId"/>, staff may work only in this tenant,
-/// otherwise staff of another tenant would read and change its rows.
+/// Transitional: the tenant that owns all existing data. Until storefronts are resolved by host
+/// (ADR 5) and customers have per-tenant accounts (ADR 4), every public request belongs to this
+/// tenant, and staff may work only in it.
 /// </summary>
 public interface IDataTenant
 {

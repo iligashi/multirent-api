@@ -85,13 +85,14 @@ public sealed class ApiFixture : IAsyncLifetime
         // (maintenance types, templates, ...) is removed again: the tests count rows of their own seed.
         await new MigrationRunner(NullLogger<MigrationRunner>.Instance).RunAsync(_mysql.GetConnectionString(), TestContext.Current.CancellationToken);
         await ClearDataAsync();
-        await RunScriptAsync("002_seed.sql");
 
-        // As `migrate` does on a database with data: the initial tenant, tenant_id on every row,
-        // memberships for the staff users.
+        // As `migrate` does: the initial tenant first, which owns the seed; then again for the
+        // memberships of the seeded staff users.
         await using (var connection = new MySqlConnection(_mysql.GetConnectionString()))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
+            var tenantId = (await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken)).TenantId!;
+            await RunScriptAsync(connection, "002_seed.sql", tenantId);
             await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken);
         }
 
@@ -135,12 +136,11 @@ public sealed class ApiFixture : IAsyncLifetime
         await connection.ExecuteAsync($"SET FOREIGN_KEY_CHECKS = 0; {truncate} SET FOREIGN_KEY_CHECKS = 1;");
     }
 
-    private async Task RunScriptAsync(string fileName)
+    private static async Task RunScriptAsync(MySqlConnection connection, string fileName, string tenantId)
     {
         var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Sql", fileName));
-        await using var connection = new MySqlConnection(_mysql!.GetConnectionString());
-        await connection.OpenAsync();
         await using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@tenant", tenantId);
         await command.ExecuteNonQueryAsync();
     }
 
