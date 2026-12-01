@@ -19,6 +19,7 @@ using NexoraRent.Core.Notifications;
 using NexoraRent.Core.Pricing;
 using NexoraRent.Core.Reviews;
 using NexoraRent.Core.Settings;
+using NexoraRent.Core.Tenancy;
 using NexoraRent.Core.Uploads;
 using NexoraRent.Core.Users;
 using NexoraRent.Infrastructure.Cars;
@@ -34,6 +35,7 @@ using NexoraRent.Infrastructure.Notifications;
 using NexoraRent.Infrastructure.Pricing;
 using NexoraRent.Infrastructure.Reviews;
 using NexoraRent.Infrastructure.Settings;
+using NexoraRent.Infrastructure.Tenancy;
 using NexoraRent.Infrastructure.Uploads;
 using NexoraRent.Infrastructure.Users;
 
@@ -75,6 +77,8 @@ public static class DependencyInjection
         services.AddScoped<IAdminOverviewRepository, AdminOverviewRepository>();
         services.AddScoped<IContactMessageRepository, ContactMessageRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
+        services.AddScoped<IMembershipRepository, MembershipRepository>();
+        services.AddSingleton<IDataTenant, DataTenant>();
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddSingleton<IImageOptimizer, VipsImageOptimizer>();

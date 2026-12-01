@@ -153,7 +153,7 @@ public class TenancyBackfillTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         var secondTenant = Guid.NewGuid().ToString();
         var messageId = Guid.NewGuid().ToString();
-        await db.ExecuteAsync("INSERT INTO tenants (id, slug, name, status) VALUES (@secondTenant, @slug, 'Second', 'trial')",
+        await db.ExecuteAsync("INSERT INTO tenants (id, slug, name, status, created_at) VALUES (@secondTenant, @slug, 'Second', 'trial', CURRENT_TIMESTAMP + INTERVAL 1 DAY)",
             new { secondTenant, slug = $"second-{secondTenant[..8]}" });
         try
         {

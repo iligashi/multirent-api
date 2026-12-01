@@ -3,6 +3,7 @@ using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Uploads;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -20,15 +21,15 @@ internal static class UploadEndpoints
 
     public static RouteGroupBuilder MapUploadEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGroup("/upload").RequireAdmin().MapPost("/", UploadAsync)
-            .RequireManager()
+        api.MapGroup("/upload").RequireStaff().MapPost("/", UploadAsync)
+            .RequirePermission(Permissions.MediaUpload)
             .RequireRateLimiting(RateLimiting.UploadsPolicy)
             .WithMetadata(new RequestSizeLimitAttribute(MaxSingleUploadBody))
             .WithTags("Uploads")
             .WithName("UploadImage");
 
-        api.MapGroup("/admin/cars").RequireAdmin().MapPost("/{id}/images", UploadCarImagesAsync)
-            .RequireManager()
+        api.MapGroup("/admin/cars").RequireStaff(Permissions.FleetRead).MapPost("/{id}/images", UploadCarImagesAsync)
+            .RequirePermission(Permissions.FleetManage)
             .RequireRateLimiting(RateLimiting.UploadsPolicy)
             .WithMetadata(new RequestSizeLimitAttribute(MaxCarImagesBody))
             .WithTags("Admin: cars")

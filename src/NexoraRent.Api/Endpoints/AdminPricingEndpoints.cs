@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Pricing;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -15,12 +16,12 @@ internal static class AdminPricingEndpoints
 
     public static RouteGroupBuilder MapAdminPricingEndpoints(this RouteGroupBuilder api)
     {
-        var pricing = api.MapGroup("/admin/pricing").WithTags("Admin: pricing").RequireAdmin();
+        var pricing = api.MapGroup("/admin/pricing").WithTags("Admin: pricing").RequireStaff(Permissions.PricingRead);
 
         pricing.MapGet("/rules", ListRulesAsync).WithName("AdminListPricingRules");
-        pricing.MapPost("/rules", CreateRuleAsync).RequireManager().WithName("AdminCreatePricingRule");
-        pricing.MapPut("/rules/{id}", UpdateRuleAsync).RequireManager().WithName("AdminUpdatePricingRule");
-        pricing.MapDelete("/rules/{id}", DeleteRuleAsync).RequireManager().WithName("AdminDeletePricingRule");
+        pricing.MapPost("/rules", CreateRuleAsync).RequirePermission(Permissions.PricingManage).WithName("AdminCreatePricingRule");
+        pricing.MapPut("/rules/{id}", UpdateRuleAsync).RequirePermission(Permissions.PricingManage).WithName("AdminUpdatePricingRule");
+        pricing.MapDelete("/rules/{id}", DeleteRuleAsync).RequirePermission(Permissions.PricingManage).WithName("AdminDeletePricingRule");
         pricing.MapGet("/demand", DemandAsync).WithName("AdminPricingDemand");
         pricing.MapGet("/calculate", CalculateAsync).WithName("AdminCalculatePrice");
 

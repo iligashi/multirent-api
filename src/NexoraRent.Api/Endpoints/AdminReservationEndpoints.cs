@@ -4,6 +4,7 @@ using NexoraRent.Core;
 using NexoraRent.Core.Documents;
 using NexoraRent.Core.Notifications;
 using NexoraRent.Core.Reservations;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -17,15 +18,15 @@ internal static partial class AdminReservationEndpoints
 
     public static RouteGroupBuilder MapAdminReservationEndpoints(this RouteGroupBuilder api)
     {
-        var reservations = api.MapGroup("/admin/reservations").WithTags("Admin: reservations").RequireAdmin();
+        var reservations = api.MapGroup("/admin/reservations").WithTags("Admin: reservations").RequireStaff(Permissions.ReservationsRead);
 
         reservations.MapGet("/", ListAsync).WithName("AdminListReservations");
         reservations.MapGet("/calendar", async (IAdminReservationRepository repository, CancellationToken cancellationToken) =>
                 Results.Ok(new { calendar = await repository.CalendarAsync(cancellationToken) }))
             .WithName("AdminReservationCalendar");
-        reservations.MapPost("/", CreateAsync).WithName("AdminCreateReservation");
-        reservations.MapPut("/{id}/status", UpdateStatusAsync).WithName("AdminUpdateReservationStatus");
-        reservations.MapPut("/{id}/extend", ExtendAsync).WithName("AdminExtendReservation");
+        reservations.MapPost("/", CreateAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminCreateReservation");
+        reservations.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminUpdateReservationStatus");
+        reservations.MapPut("/{id}/extend", ExtendAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminExtendReservation");
         reservations.MapGet("/{id}/invoice", InvoiceAsync).WithName("AdminReservationInvoice");
 
         return api;

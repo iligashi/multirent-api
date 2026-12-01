@@ -74,11 +74,13 @@ internal sealed partial class AdminAuditMiddleware(
             await using var connection = await connections.OpenAsync(CancellationToken.None);
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO admin_audit_log (request_id, user_id, method, path, status_code, action, target_id, change_summary)
-                VALUES (@requestId, @userId, @method, @path, @statusCode, @action, @targetId, @changeSummary)
+                INSERT INTO admin_audit_log (tenant_id, request_id, user_id, method, path, status_code, action, target_id, change_summary)
+                VALUES (@tenantId, @requestId, @userId, @method, @path, @statusCode, @action, @targetId, @changeSummary)
                 """,
                 new
                 {
+                    // The tenant the staff filter resolved; a refused request (no membership) has none.
+                    tenantId = context.StaffOrNull()?.TenantId,
                     requestId = context.TraceIdentifier,
                     userId = context.CurrentUser()?.Id,
                     method = context.Request.Method,

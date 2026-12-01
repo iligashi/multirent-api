@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Blog;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -14,12 +15,12 @@ internal static class AdminBlogEndpoints
 
     public static RouteGroupBuilder MapAdminBlogEndpoints(this RouteGroupBuilder api)
     {
-        var blog = api.MapGroup("/admin/blog").WithTags("Admin: blog").RequireAdmin();
+        var blog = api.MapGroup("/admin/blog").WithTags("Admin: blog").RequireStaff(Permissions.BlogRead);
 
         blog.MapGet("/", ListAsync).WithName("AdminListBlogPosts");
-        blog.MapPost("/", CreateAsync).RequireManager().WithName("AdminCreateBlogPost");
-        blog.MapPut("/{id}", UpdateAsync).RequireManager().WithName("AdminUpdateBlogPost");
-        blog.MapDelete("/{id}", DeleteAsync).RequireManager().WithName("AdminDeleteBlogPost");
+        blog.MapPost("/", CreateAsync).RequirePermission(Permissions.BlogManage).WithName("AdminCreateBlogPost");
+        blog.MapPut("/{id}", UpdateAsync).RequirePermission(Permissions.BlogManage).WithName("AdminUpdateBlogPost");
+        blog.MapDelete("/{id}", DeleteAsync).RequirePermission(Permissions.BlogManage).WithName("AdminDeleteBlogPost");
 
         return api;
     }
