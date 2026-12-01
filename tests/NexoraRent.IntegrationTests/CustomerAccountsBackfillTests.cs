@@ -40,6 +40,9 @@ public class CustomerAccountsBackfillTests(ApiFixture api)
             SELECT c.id, c.email FROM customer_accounts c JOIN users u ON u.email = c.email WHERE u.id = @owner
             """, new { owner = TestData.OwnerId });
         Assert.NotEqual(TestData.OwnerId, account.Id);
+        Assert.Equal(
+            await db.ExecuteScalarAsync<DateTime>("SELECT created_at FROM users WHERE id = @owner", new { owner = TestData.OwnerId }),
+            await db.ExecuteScalarAsync<DateTime>("SELECT created_at FROM customer_accounts WHERE id = @id", new { id = account.Id }));
         Assert.Equal(account.Id, await db.ExecuteScalarAsync<string>(
             "SELECT customer_account_id FROM loyalty_accounts WHERE user_id = @owner", new { owner = TestData.OwnerId }));
 

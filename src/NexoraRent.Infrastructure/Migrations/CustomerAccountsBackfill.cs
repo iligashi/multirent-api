@@ -14,7 +14,8 @@ namespace NexoraRent.Infrastructure.Migrations;
 /// what customers change, so an existing account is never overwritten.</item>
 /// <item>A staff user with customer history (reservations, reviews, a loyalty account,
 /// notification log rows) gets a customer account of its own with a new id, staff identities never
-/// book. It starts with the staff user's password hash and is not synced afterwards.</item>
+/// book. It starts with the staff user's password hash and sign-up date (so it does not count
+/// as a new customer) and is not synced afterwards.</item>
 /// <item>Every <c>user_id</c> in those tables without a <c>customer_account_id</c> gets the one of
 /// the account with the user's email in the row's tenant. Emails are unique in <c>users</c>, so the
 /// match is one account. A row already linked is left alone: since the cutover a customer can change
@@ -50,8 +51,9 @@ public static class CustomerAccountsBackfill
             """, parameters, transaction, cancellationToken: cancellationToken));
 
         changed += await connection.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name, phone, avatar_url, is_verified)
-            SELECT UUID(), @tenantId, u.email, u.password_hash, u.first_name, u.last_name, u.phone, u.avatar_url, COALESCE(u.is_verified, false)
+            INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name, phone, avatar_url, is_verified, created_at)
+            SELECT UUID(), @tenantId, u.email, u.password_hash, u.first_name, u.last_name, u.phone, u.avatar_url,
+                   COALESCE(u.is_verified, false), COALESCE(u.created_at, CURRENT_TIMESTAMP)
             FROM users u
             WHERE u.role <> 'customer'
               AND NOT EXISTS (SELECT 1 FROM customer_accounts c WHERE c.tenant_id = @tenantId AND c.email = u.email)
