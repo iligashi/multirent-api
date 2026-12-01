@@ -2,7 +2,6 @@ using Dapper;
 using MySqlConnector;
 using NexoraRent.Core.Users;
 using NexoraRent.Infrastructure.Data;
-using NexoraRent.Infrastructure.Migrations;
 
 namespace NexoraRent.Infrastructure.Users;
 
@@ -86,43 +85,6 @@ public sealed class CustomerAccountRepository(MySqlConnectionFactory connections
         return await connection.QuerySingleOrDefaultAsync<LoyaltySummary>(new CommandDefinition(
             "SELECT points_balance, tier FROM loyalty_accounts WHERE tenant_id = @tenantId AND customer_account_id = @id",
             new { tenantId, id }, cancellationToken: cancellationToken));
-    }
-
-    public async Task<bool> TakeOverLegacyCustomerAsync(string tenantId, string email, CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var parameters = new { tenantId, email };
-
-        // The same id, as the backfill gives every customer it copies.
-        var created = await connection.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT IGNORE INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name, phone, avatar_url, is_verified, created_at)
-            SELECT u.id, @tenantId, u.email, u.password_hash, u.first_name, u.last_name, u.phone, u.avatar_url,
-                   COALESCE(u.is_verified, false), COALESCE(u.created_at, CURRENT_TIMESTAMP)
-            FROM users u
-            WHERE u.email = @email AND u.role = 'customer'
-              AND NOT EXISTS (SELECT 1 FROM customer_accounts c WHERE c.id = u.id)
-            """, parameters, transaction, cancellationToken: cancellationToken));
-        if (created == 0)
-        {
-            return false;
-        }
-
-        // What the previous release wrote for this customer before the account existed.
-        foreach (var table in CustomerAccountsBackfill.CustomerTables)
-        {
-            await connection.ExecuteAsync(new CommandDefinition(
-                $"""
-                UPDATE `{table}` t
-                JOIN users u ON u.id = t.user_id
-                SET t.customer_account_id = u.id
-                WHERE u.email = @email AND t.tenant_id = @tenantId AND t.customer_account_id IS NULL
-                """, parameters, transaction, cancellationToken: cancellationToken));
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-        return true;
     }
 
     private static async Task<User?> FindAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken)

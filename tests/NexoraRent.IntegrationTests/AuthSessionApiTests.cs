@@ -313,37 +313,6 @@ public class AuthSessionApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task A_customer_signed_up_by_the_previous_release_is_taken_over_on_first_sign_in()
-    {
-        await using var db = await api.OpenDatabaseAsync();
-        var signedIn = Guid.NewGuid().ToString();
-        var registering = Guid.NewGuid().ToString();
-        var emails = new { signedIn = $"late-{signedIn[..8]}@example.test", registering = $"late-{registering[..8]}@example.test" };
-        await db.ExecuteAsync("""
-            INSERT INTO users (id, email, password_hash, first_name, last_name, role) VALUES
-              (@signedIn, @signedInEmail, @hash, 'Late', 'Signup', 'customer'),
-              (@registering, @registeringEmail, @hash, 'Late', 'Signup', 'customer')
-            """, new { signedIn, registering, signedInEmail = emails.signedIn, registeringEmail = emails.registering, hash = LegacyUserHash });
-        try
-        {
-            var login = await LoginAsync(emails.signedIn, LegacyUserPassword);
-            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-            Assert.Equal(signedIn, (await ReadAsync(login)).GetProperty("user").GetProperty("id").GetString());
-
-            var register = await RegisterAsync(emails.registering);
-            Assert.Equal(HttpStatusCode.Conflict, register.StatusCode);
-            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM customer_accounts WHERE id = @registering", new { registering }));
-        }
-        finally
-        {
-            await db.ExecuteAsync("""
-                DELETE FROM customer_accounts WHERE id IN (@signedIn, @registering);
-                DELETE FROM users WHERE id IN (@signedIn, @registering);
-                """, new { signedIn, registering });
-        }
-    }
-
-    [Fact]
     public async Task A_customer_token_works_only_in_its_own_tenants_stores()
     {
         await using var db = await api.OpenDatabaseAsync();
