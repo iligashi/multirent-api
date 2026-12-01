@@ -199,7 +199,7 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
     [LoggerMessage(Level = LogLevel.Information, Message = "Tenancy backfill: tenant {TenantId} (created: {Created}), {Rows} rows assigned, {Memberships} memberships synced, {Customers} customer rows synced")]
     private partial void LogBackfill(string tenantId, bool created, int rows, int memberships, int customers);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Customer rows without a customer account: {Tables}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Not covered by customer accounts yet (users = customers without one): {Tables}")]
     private partial void LogUnlinkedCustomers(string tables);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Rows without a tenant in a multi-tenant database: {Tables}")]

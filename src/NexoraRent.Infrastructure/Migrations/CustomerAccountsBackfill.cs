@@ -87,8 +87,11 @@ public static class CustomerAccountsBackfill
     }
 
     /// <summary>
-    /// Rows with a <c>user_id</c> but no <c>customer_account_id</c>, per table (none listed when
-    /// there are none). The cutover needs this to be empty.
+    /// What the backfill has not covered yet, per table (none listed when there is nothing):
+    /// <c>users</c> counts customers without a customer account (a sign-up with no booking yet),
+    /// the others rows with a <c>user_id</c> but no <c>customer_account_id</c>. The cutover needs
+    /// this to be empty, and must still take over sign-ups the previous release makes in
+    /// <c>users</c> while it is being deployed.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, long>> CountUnlinkedAsync(MySqlConnection connection, CancellationToken cancellationToken)
     {
@@ -97,6 +100,15 @@ public static class CustomerAccountsBackfill
         if (!await HasCustomerColumnAsync(connection, cancellationToken))
         {
             return counts;
+        }
+
+        var customers = await connection.ExecuteScalarAsync<long>(new CommandDefinition("""
+            SELECT COUNT(*) FROM users u
+            WHERE u.role = 'customer' AND NOT EXISTS (SELECT 1 FROM customer_accounts c WHERE c.id = u.id)
+            """, cancellationToken: cancellationToken));
+        if (customers > 0)
+        {
+            counts["users"] = customers;
         }
 
         foreach (var table in CustomerTables)

@@ -58,6 +58,9 @@ public class CustomerAccountsBackfillTests(ApiFixture api)
             new { id, email = $"customer-{id[..8]}@example.test" });
         try
         {
+            // A sign-up without bookings, made after the last run, is reported until the next one.
+            Assert.True((await CustomerAccountsBackfill.CountUnlinkedAsync(db, Cancel))["users"] >= 1);
+
             await TenancyBackfill.RunAsync(db, Cancel);
             await db.ExecuteAsync("UPDATE users SET password_hash = 'hash-2', phone = '+38349000000' WHERE id = @id", new { id });
 

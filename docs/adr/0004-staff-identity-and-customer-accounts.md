@@ -53,7 +53,9 @@ Existing refresh sessions are revoked once at cutover.
    them in sync while the code still writes `users`, and links the references by email.
 2. **Cutover:** customer sign-up, login and sessions on `customer_accounts` with typed,
    tenant-bound tokens; the repositories read and write `customer_account_id`. The backfill's
-   unlinked-row check must be empty first.
+   check (customers without an account, rows without `customer_account_id`) must be empty
+   first, and the cutover release must still take over a customer the previous release signs
+   up in `users` while it is being replaced (copy on first login).
 3. **Contract:** drop `user_id` from those tables and `users.role`; staff of other tenants and
    other tenants' storefronts open up.
 
