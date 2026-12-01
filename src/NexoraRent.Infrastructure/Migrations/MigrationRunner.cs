@@ -75,7 +75,8 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
     /// <summary>Applies every migration not yet in <c>_migrations</c>; returns the names it applied.</summary>
     public async Task<IReadOnlyList<string>> RunAsync(string connectionString, CancellationToken cancellationToken)
     {
-        var settings = new MySqlConnectionStringBuilder(connectionString);
+        // CHAR(36) ids are read as strings (the backfill reads tenant ids), whoever built the string.
+        var settings = new MySqlConnectionStringBuilder(connectionString) { GuidFormat = MySqlGuidFormat.None };
         if (string.IsNullOrWhiteSpace(settings.Database))
         {
             throw new InvalidOperationException("The migration connection needs a database name.");
