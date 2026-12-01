@@ -1,6 +1,6 @@
 # 6. Named permissions with scopes, granted through tenant memberships
 
-**Status:** proposed · December 2026 · Blueprint ADR-0004
+**Status:** accepted · December 2026 · Blueprint ADR-0004
 
 ## Context
 

@@ -9,8 +9,8 @@ folder holds the decisions we take from it and where the work stands.
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Architecture decisions (ADRs, ownership map) | **in review** |
-| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | next |
+| 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`) |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
@@ -25,12 +25,12 @@ folder holds the decisions we take from it and where the work stands.
 | ADR | Decision | Blueprint | Status |
 |---|---|---|---|
 | [1](../adr/0001-dapper-over-ef-core.md) | Dapper and hand-written SQL | — | accepted |
-| [2](../adr/0002-pool-tenancy.md) | Pool tenancy, four isolation layers | ADR-0001 | proposed |
-| [3](../adr/0003-tenant-brands-and-legal-entities.md) | Tenant = company with brands and legal entities | §19 Q1 | proposed |
-| [4](../adr/0004-staff-identity-and-customer-accounts.md) | Global staff identities, per-tenant customer accounts | ADR-0002, §19 Q3 | proposed |
-| [5](../adr/0005-tenant-resolution.md) | Tenant from storefront host or validated membership | ADR-0003, §19 Q11 | proposed |
-| [6](../adr/0006-rbac-permissions.md) | Named permissions, roles on memberships, checked per request | ADR-0004 | proposed |
-| [7](../adr/0007-tenant-aware-keys.md) | `(tenant_id, id)` composite keys; expand → backfill → enforce → contract | ADR-0005 | proposed |
+| [2](../adr/0002-pool-tenancy.md) | Pool tenancy, four isolation layers | ADR-0001 | accepted |
+| [3](../adr/0003-tenant-brands-and-legal-entities.md) | Tenant = company with brands and legal entities | §19 Q1 | accepted |
+| [4](../adr/0004-staff-identity-and-customer-accounts.md) | Global staff identities, per-tenant customer accounts | ADR-0002, §19 Q3 | accepted |
+| [5](../adr/0005-tenant-resolution.md) | Tenant from storefront host or validated membership | ADR-0003, §19 Q11 | accepted |
+| [6](../adr/0006-rbac-permissions.md) | Named permissions, roles on memberships, checked per request | ADR-0004 | accepted |
+| [7](../adr/0007-tenant-aware-keys.md) | `(tenant_id, id)` composite keys; expand → backfill → enforce → contract | ADR-0005 | accepted |
 | [8](../adr/0008-express-retirement.md) | Express retired, schema owned here | ADR-0012 | accepted |
 
 Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),

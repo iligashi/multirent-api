@@ -1,6 +1,6 @@
 # 3. A tenant is a rental company with one or more brands and legal entities
 
-**Status:** proposed · December 2026 · Blueprint §19 Q1 (answered by the owner)
+**Status:** accepted · December 2026 · Blueprint §19 Q1 (answered by the owner)
 
 ## Context
 

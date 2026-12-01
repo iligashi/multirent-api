@@ -87,6 +87,14 @@ public sealed class ApiFixture : IAsyncLifetime
         await ClearDataAsync();
         await RunScriptAsync("002_seed.sql");
 
+        // As `migrate` does on a database with data: the initial tenant, tenant_id on every row,
+        // memberships for the staff users.
+        await using (var connection = new MySqlConnection(_mysql.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken);
+        }
+
         var connectionString = _mysql.GetConnectionString();
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {

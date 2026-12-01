@@ -109,6 +109,10 @@ public static class DatabaseSeed
                 cancellationToken: cancellationToken));
         }
 
+        // The seeded rows and the owner belong to the initial tenant, like the rows of a database
+        // that was migrated with data in it.
+        await TenancyBackfill.RunAsync(connection, cancellationToken);
+
         return new SeedResult(ownerInserted, ownerInserted && passwordGenerated ? ownerPassword : null);
     }
 

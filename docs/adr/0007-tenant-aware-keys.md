@@ -1,6 +1,6 @@
 # 7. Tenant-aware keys: `(tenant_id, id)` composite foreign keys
 
-**Status:** proposed · December 2026 · Blueprint ADR-0005
+**Status:** accepted · December 2026 · Blueprint ADR-0005
 
 ## Context
 

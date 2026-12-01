@@ -1,6 +1,6 @@
 # 2. Pool tenancy: one schema, `tenant_id` on every tenant-owned row
 
-**Status:** proposed · December 2026 · Blueprint ADR-0001 · Review: before the first enterprise deal
+**Status:** accepted · December 2026 · Blueprint ADR-0001 · Review: before the first enterprise deal
 
 ## Context
 
