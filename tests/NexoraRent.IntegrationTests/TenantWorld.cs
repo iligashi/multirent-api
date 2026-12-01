@@ -8,6 +8,8 @@ namespace NexoraRent.IntegrationTests;
 /// A company of its own for the cross-tenant matrix: a row in every tenant-owned table, a verified
 /// store domain, an owner (a staff user with the owner role) and a customer. Every text it can
 /// carry holds <see cref="Marker"/>, so a response that shows any of it to another tenant is caught.
+/// Its bookings, revenue, expenses and maintenance fall in the current windows of the dashboards,
+/// so a total that counted it for another tenant would change.
 /// Created "later" than the initial tenant, so it is never taken for the first tenant; disposing
 /// it deletes every row of the tenant, including those its own requests made.
 /// </summary>
@@ -88,9 +90,9 @@ internal sealed class TenantWorld : IAsyncDisposable
             INSERT INTO reservations (id, tenant_id, reservation_no, customer_account_id, car_id, pickup_location, dropoff_location,
                 pickup_date, dropoff_date, status, total_days, daily_rate, total_price, notes)
               VALUES (@Reservation, @Tenant, @ReservationNo, @Customer, @Car, @Location, @Location,
-                '2032-01-10 10:00:00', '2032-01-12 10:00:00', 'confirmed', 2, 30.00, 60.00, @Marker),
+                CURRENT_DATE + INTERVAL 1 DAY + INTERVAL 10 HOUR, CURRENT_DATE + INTERVAL 3 DAY + INTERVAL 10 HOUR, 'confirmed', 2, 30.00, 60.00, @Marker),
                 (@CompletedReservation, @Tenant, @CompletedNo, @Customer, @Car, @Location, @Location,
-                '2031-01-10 10:00:00', '2031-01-12 10:00:00', 'completed', 2, 30.00, 60.00, @Marker);
+                CURRENT_DATE - INTERVAL 5 DAY + INTERVAL 10 HOUR, CURRENT_DATE - INTERVAL 3 DAY + INTERVAL 10 HOUR, 'completed', 2, 30.00, 60.00, @Marker);
             INSERT INTO reservation_extras (id, tenant_id, reservation_id, extra_id, quantity, price) VALUES (@ReservationExtra, @Tenant, @Reservation, @Extra, 1, 8.00);
             INSERT INTO reviews (id, tenant_id, customer_account_id, reservation_id, rating, comment, is_approved)
               VALUES (@Review, @Tenant, @Customer, @CompletedReservation, 5, @Marker, true);
@@ -101,10 +103,10 @@ internal sealed class TenantWorld : IAsyncDisposable
             INSERT INTO settings (tenant_id, `key`, value) VALUES (@Tenant, 'company_name', @MarkerJson);
 
             INSERT INTO car_expenses (id, tenant_id, car_id, category, description, amount, expense_date)
-              VALUES (@Expense, @Tenant, @Car, 'fuel', @Marker, 5.00, '2031-01-01');
+              VALUES (@Expense, @Tenant, @Car, 'fuel', @Marker, 5.00, CURRENT_DATE);
             INSERT INTO maintenance_types (id, tenant_id, name) VALUES (@MaintenanceType, @Tenant, @Marker);
-            INSERT INTO maintenance_records (id, tenant_id, car_id, maintenance_type_id, scheduled_date, notes)
-              VALUES (@MaintenanceRecord, @Tenant, @Car, @MaintenanceType, CURRENT_DATE + INTERVAL 3 DAY, @Marker);
+            INSERT INTO maintenance_records (id, tenant_id, car_id, maintenance_type_id, scheduled_date, next_due_date, notes)
+              VALUES (@MaintenanceRecord, @Tenant, @Car, @MaintenanceType, CURRENT_DATE + INTERVAL 3 DAY, CURRENT_DATE + INTERVAL 10 DAY, @Marker);
 
             INSERT INTO loyalty_accounts (id, tenant_id, customer_account_id, points_balance, lifetime_points)
               VALUES (@LoyaltyAccount, @Tenant, @Customer, 100, 100);

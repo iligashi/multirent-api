@@ -76,6 +76,44 @@ public class CrossTenantMatrixTests(ApiFixture api)
         Assert.True(failures.Count == 0, string.Join('\n', failures));
     }
 
+    /// <summary>
+    /// Totals, counts and averages hold no ids or texts to scan for, so every list and summary of a
+    /// company must read exactly the same before and after another company with current bookings,
+    /// revenue, expenses, customers and reviews exists.
+    /// </summary>
+    [Fact]
+    public async Task A_companys_totals_do_not_count_another_companys_rows()
+    {
+        await using var company = await TenantWorld.CreateAsync(api);
+        var before = await ListsAsync(company.Ids);
+
+        Dictionary<string, string> after;
+        await using (await TenantWorld.CreateAsync(api))
+        {
+            after = await ListsAsync(company.Ids);
+        }
+
+        var changed = before.Keys.Where(key => before[key] != after[key])
+            .Select(key => $"{key}:\n  before {Excerpt(before[key])}\n  after  {Excerpt(after[key])}").ToList();
+        Assert.True(changed.Count == 0, string.Join('\n', changed));
+    }
+
+    /// <summary>The body of every list and summary probe, as <paramref name="own"/> sees it.</summary>
+    private async Task<Dictionary<string, string>> ListsAsync(TenantIds own)
+    {
+        var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var client = api.CreateClient();
+        foreach (var probe in CrossTenantMatrix.Probes.Where(probe => probe.Expect == Expect.Listed && !probe.WritesOwnTenant))
+        {
+            // Aimed at its own rows: the lists of another tenant's car or delivery would be empty either way.
+            using var request = Request(probe, own, own);
+            using var response = await client.SendAsync(request, Cancel);
+            bodies[$"{probe.Route} as {probe.Actor} ({request.RequestUri})"] = $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Cancel)}";
+        }
+
+        return bodies;
+    }
+
     /// <summary>Runs <paramref name="probes"/> as <paramref name="own"/> against <paramref name="target"/>'s rows.</summary>
     private async Task<List<string>> ProbeAsync(TenantIds own, TenantWorld target, IEnumerable<Probe> probes)
     {
