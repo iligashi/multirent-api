@@ -166,7 +166,8 @@ public class TenancyBackfillTests(ApiFixture api)
             Assert.Null(result.TenantId);
             Assert.Equal(0, result.RowsAssigned);
             Assert.Null(await db.ExecuteScalarAsync<string>("SELECT tenant_id FROM contact_messages WHERE id = @messageId", new { messageId }));
-            Assert.Equal(1, (await TenancyBackfill.CountUnassignedAsync(db, Cancel))["contact_messages"]);
+            // At least this one: messages the other tests sent since the last run have no tenant either.
+            Assert.True((await TenancyBackfill.CountUnassignedAsync(db, Cancel))["contact_messages"] >= 1);
         }
         finally
         {
