@@ -41,6 +41,9 @@ internal static class AuthEndpoints
             .AddEndpointFilter<TrustedOriginFilter>()
             .WithName("StaffLogout");
 
+        // An owner invitation from the platform (ADR 9): the token in the body is the proof, used once.
+        auth.MapPost("/staff/invitations/accept", AcceptInvitationAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("AcceptStaffInvitation");
+
         auth.MapPost("/logout-all", LogoutAllAsync).RequireAuthorization().WithName("LogoutEverywhere");
 
         // The signed-in subject's own record: a customer's account is found by the token's tenant.
@@ -126,6 +129,32 @@ internal static class AuthEndpoints
         }
 
         return await VerifyAsync(context, input, credentials, passwords, signIn, cancellationToken);
+    }
+
+    private static async Task<IResult> AcceptInvitationAsync(
+        HttpContext context, IPlatformCompanyRepository companies, IPasswordHasher passwords, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (input, issues) = CompanyRequest.ReadAccept(body);
+        if (input is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        var result = await companies.AcceptInvitationAsync(OwnerInvitationTokens.Hash(input.Token), input, passwords, cancellationToken);
+        return result.Status switch
+        {
+            InvitationAcceptStatus.Invalid => ErrorHandling.Error(StatusCodes.Status400BadRequest, "This invitation is invalid, used or expired"),
+            InvitationAcceptStatus.WrongPassword => ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Wrong password for the existing account of this email"),
+            InvitationAcceptStatus.DetailsRequired => ErrorHandling.Error(StatusCodes.Status400BadRequest,
+                $"first_name, last_name and a password of at least {CompanyRequest.MinNewPasswordLength} characters are required for a new account"),
+            _ => Results.Ok(new { message = "Invitation accepted", tenant = new { id = result.TenantId, slug = result.TenantSlug, name = result.TenantName } }),
+        };
     }
 
     private static async Task<IResult> VerifyAsync(

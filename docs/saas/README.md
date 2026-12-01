@@ -28,9 +28,8 @@ data (`IDataTenant`) unless `STOREFRONT_REQUIRE_HOST` is set.
 ### Phase 1, still to do: platform administration
 
 The platform tables exist (`platform_staff_assignments`, `platform_audit_events`, from
-`007_tenancy_expand.sql`), but nothing uses them yet: companies are created only by `migrate`,
-`seed` or SQL. Running a second company needs a minimal platform API first; self-service
-onboarding stays in Phase 5.
+`007_tenancy_expand.sql`). Running a second company needed a minimal platform API instead of
+`migrate`, `seed` or SQL; self-service onboarding stays in Phase 5.
 
 1. **ADR: audit and support access** (blueprint ADR-0011): done,
    [ADR 9](../adr/0009-platform-administration-and-support-access.md). Its open questions
@@ -39,11 +38,19 @@ onboarding stays in Phase 5.
    with a platform role (`PlatformAccess`, first route `GET /platform/me`). Staff sign-in accepts
    platform-only users. The first owner is granted by `grant-platform-owner <email>`, never by an
    endpoint. A platform role grants nothing inside a tenant.
-3. **Company management:** list companies; create one with its legal entity, brand and
-   `{slug}.nexorarent.com` domain; invite its owner; suspend, reopen and close it.
-4. **Audit:** every platform action writes `platform_audit_events` (actor, action, target
-   tenant, reason).
-5. **Tests:** the platform routes join the cross-tenant matrix; tenant staff and customers get
+3. **Company management:** done. Under `/api/v1/platform/companies`: list companies with their
+   brands, domains, owners and open owner invitation; create one in `trial` with its legal
+   entity, brand, verified `{slug}.nexorarent.com` domain and owner invitation; re-invite the
+   owner; activate, suspend, reopen and close it (a reason each time, the slug typed again to
+   close). Each route checks its own platform permission. The owner accepts at
+   `POST /auth/staff/invitations/accept`: the token is shown once, stored as a SHA-256 hash,
+   expires after 7 days and works once; an existing account must give its password.
+4. **Audit:** done for company management. Every create, invitation, acceptance and status change
+   writes its `platform_audit_events` row (actor, request, action, tenant, reason, summary) in
+   the same transaction. Support sessions (ADR 9) are still to build.
+5. **Tests:** partly done. `PlatformCompanyApiTests` checks that tenant staff, customers and
+   anonymous callers are refused on every `/api/v1/platform/*` route, and the matrix lists each
+   platform route with that reason. Still to do with support sessions: the platform routes join the cross-tenant matrix; tenant staff and customers get
    403 on them, and platform staff get 403 on tenant routes outside a support session.
 
 ## Decisions

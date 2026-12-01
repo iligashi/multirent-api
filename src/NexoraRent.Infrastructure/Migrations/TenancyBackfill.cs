@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Dapper;
 using MySqlConnector;
+using NexoraRent.Core.Platform;
 
 namespace NexoraRent.Infrastructure.Migrations;
 
@@ -36,13 +37,6 @@ public static class TenancyBackfill
         "loyalty_transactions", "loyalty_rewards", "notification_templates", "notification_log",
         "delivery_assignments", "driver_locations", "admin_audit_log",
     ];
-
-    /// <summary>Subdomains that can never be a tenant or brand slug (ADR 5).</summary>
-    public static IReadOnlySet<string> ReservedSlugs { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "app", "api", "www", "admin", "platform", "status", "mail", "smtp", "static", "assets",
-        "cdn", "help", "support", "docs", "blog", "dev", "staging", "test", "localhost",
-    };
 
     private static readonly Dictionary<char, string> Transliterations = BuildTransliterations();
 
@@ -172,7 +166,7 @@ public static class TenancyBackfill
             slug = slug[..MaxSlugLength].TrimEnd('-');
         }
 
-        return slug.Length == 0 || ReservedSlugs.Contains(slug) ? FallbackSlug : slug;
+        return slug.Length == 0 || TenantSlugs.Reserved.Contains(slug) ? FallbackSlug : slug;
     }
 
     private static async Task<Dictionary<string, string?>> CompanySettingsAsync(MySqlConnection connection, CancellationToken cancellationToken) =>
