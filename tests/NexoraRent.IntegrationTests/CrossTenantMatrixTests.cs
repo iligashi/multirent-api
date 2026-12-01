@@ -246,6 +246,7 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/admin/loyalty/rewards"] = "Creates a reward of the caller's tenant; the body names no row.",
         ["PUT /api/v1/admin/settings"] = "Saves the caller's tenant's settings; the body names no row.",
         ["POST /api/v1/upload"] = "Stores a file; no tenant rows.",
+        ["GET /api/v1/platform/me"] = "Reads the caller's own platform roles; no tenant data. Who may call it: PlatformAccessApiTests.",
     };
 
     public static readonly IReadOnlyList<Probe> Probes =

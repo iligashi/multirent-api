@@ -135,12 +135,15 @@ public class AdminNotificationApiTests(ApiFixture api)
         await db.ExecuteAsync(
             """
             INSERT INTO notification_templates (id, tenant_id, type, channel, template_name, template_body, is_active)
-            VALUES (UUID(), (SELECT id FROM tenants ORDER BY created_at, id LIMIT 1), @type, 'whatsapp', @type, @body, @active)
+            VALUES (UUID(), @tenant, @type, 'whatsapp', @type, @body, @active)
             ON DUPLICATE KEY UPDATE template_body = VALUES(template_body), is_active = VALUES(is_active)
             """,
-            new { type, body, active });
+            new { tenant = TestData.TenantId, type, body, active });
+
+        // The seed's tenant only: other tests' companies have templates of their own.
         return await db.QuerySingleAsync<string>(
-            "SELECT id FROM notification_templates WHERE type = @type AND channel = 'whatsapp'", new { type });
+            "SELECT id FROM notification_templates WHERE tenant_id = @tenant AND type = @type AND channel = 'whatsapp'",
+            new { tenant = TestData.TenantId, type });
     }
 
     private async Task<int> CountLogAsync(string recipient)

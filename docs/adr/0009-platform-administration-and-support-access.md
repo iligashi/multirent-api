@@ -53,8 +53,10 @@ What they may do on the platform comes only from their
 
 - **Bootstrap.** The first `platform_owner` is granted by a CLI command of the API
   (`grant-platform-owner <email>`, beside `migrate` and `seed`), run by someone with database
-  access. No endpoint can create the first platform role, and the last `platform_owner`
-  cannot be revoked.
+  access. It grants only to an existing user with an active membership in an open company,
+  so a customer's old `users` row (ADR 4) can never become one, and only while no owner exists:
+  it is not a way to add owners. No endpoint can create the first
+  platform role, and the last `platform_owner` cannot be revoked.
 - **Until staff accounts have a second factor, only the P0 owner exists.** Granting any other
   platform role waits for MFA on staff sign-in. A platform session can change every company, so
   it is the account most worth stealing.
