@@ -36,4 +36,34 @@ public static class TenantRoles
         ["staff"] = LegacyOperationsStaff,
         ["driver"] = DeliveryDriver,
     };
+
+    /// <summary>The roles that may be assigned deliveries (what <c>users.role</c> staff, manager, owner and driver could).</summary>
+    public static IReadOnlyList<string> Drivers { get; } = [Owner, Administrator, LegacyOperationsStaff, DeliveryDriver];
+
+    /// <summary>
+    /// The <c>role</c> the API shows for a staff user, for display and the admin's own navigation:
+    /// <c>owner</c>, <c>manager</c>, <c>staff</c> or <c>driver</c> from the most senior standard role
+    /// across their active memberships, and <c>none</c> without one. Access is never decided by
+    /// it: every staff route checks the permissions of the request's own membership.
+    /// </summary>
+    public static string DisplayRole(bool hasActiveMembership, IReadOnlyCollection<string> roleKeys)
+    {
+        ArgumentNullException.ThrowIfNull(roleKeys);
+        if (!hasActiveMembership)
+        {
+            return "none";
+        }
+
+        if (roleKeys.Contains(Owner))
+        {
+            return "owner";
+        }
+
+        if (roleKeys.Contains(Administrator))
+        {
+            return "manager";
+        }
+
+        return roleKeys.Count > 0 && roleKeys.All(key => key == DeliveryDriver) ? "driver" : "staff";
+    }
 }

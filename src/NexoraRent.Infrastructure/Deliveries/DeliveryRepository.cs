@@ -2,6 +2,7 @@ using Dapper;
 using MySqlConnector;
 using NexoraRent.Core;
 using NexoraRent.Core.Deliveries;
+using NexoraRent.Core.Tenancy;
 using NexoraRent.Infrastructure.Data;
 
 namespace NexoraRent.Infrastructure.Deliveries;
@@ -17,18 +18,17 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         CONCAT(d.first_name, ' ', d.last_name) AS driver_name
         """;
 
-    // DeliveryValues.DriverRoles as SQL; the values are constants.
-    private const string DriverRolesSql = "'staff', 'driver', 'manager', 'owner'";
 
     private const string LocationColumns = "lat, lng, speed, heading, recorded_at";
 
-    // A driver is a staff user with one of the driver roles and an active membership in the tenant:
-    // users are global, so the role alone says nothing about which company they drive for.
-    private const string TenantDriverSql = $"""
-        SELECT u.id, u.first_name, u.last_name, u.phone
+    // A driver is a staff user whose active membership in the tenant holds one of the driver roles
+    // (TenantRoles.Drivers): roles belong to a membership, so they say which company one drives for.
+    private const string TenantDriverSql = """
+        SELECT DISTINCT u.id, u.first_name, u.last_name, u.phone
         FROM users u
         JOIN tenant_memberships m ON m.user_id = u.id AND m.tenant_id = @tenantId AND m.status = 'active'
-        WHERE u.role IN ({DriverRolesSql})
+        JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
+        WHERE a.role_key IN @driverRoles
         """;
 
     public async Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken)
@@ -69,7 +69,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<DeliveryDriver>(new CommandDefinition(
             $"SELECT d.id, d.first_name, d.last_name, d.phone FROM ({TenantDriverSql}) d ORDER BY d.first_name, d.id",
-            new { tenantId },
+            new { tenantId, driverRoles = TenantRoles.Drivers },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
@@ -104,7 +104,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         // Express takes any user id; only the users GET /drivers offers can be given a delivery.
         var isDriver = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
             $"SELECT COUNT(*) FROM ({TenantDriverSql}) d WHERE d.id = @DriverId",
-            new { tenantId, delivery.DriverId },
+            new { tenantId, delivery.DriverId, driverRoles = TenantRoles.Drivers },
             cancellationToken: cancellationToken)) > 0;
         if (!isDriver)
         {

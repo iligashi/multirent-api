@@ -75,7 +75,7 @@ public class StorefrontHostApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Another_tenants_store_is_not_available_yet_and_a_closed_one_not_found()
+    public async Task Another_tenants_store_shows_only_its_own_cars_and_a_closed_one_is_not_found()
     {
         await using var db = await api.OpenDatabaseAsync();
         var other = await CreateTenantAsync(db);
@@ -83,9 +83,10 @@ public class StorefrontHostApiTests(ApiFixture api)
         {
             var host = await AddDomainAsync(db, other, verified: true);
 
+            // Open since the contract step: its catalogue, which has none of the first tenant's cars.
             var open = await GetCarsAsync(host, ApiFixture.StorefrontEdgeKey);
-            Assert.Equal(HttpStatusCode.NotFound, open.StatusCode);
-            Assert.Equal("This store is not available yet", await ErrorAsync(open));
+            Assert.Equal(HttpStatusCode.OK, open.StatusCode);
+            Assert.Empty(JsonDocument.Parse(await open.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("cars").EnumerateArray());
 
             await db.ExecuteAsync("UPDATE tenants SET status = 'suspended' WHERE id = @other", new { other });
             var suspended = await GetCarsAsync(host, ApiFixture.StorefrontEdgeKey);
@@ -114,10 +115,6 @@ public class StorefrontHostApiTests(ApiFixture api)
             var host = await AddDomainAsync(db, other, verified: true);
             foreach (var path in new[] { "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh" })
             {
-                var otherStore = await PostAsync(path, host, ApiFixture.StorefrontEdgeKey);
-                Assert.Equal(HttpStatusCode.NotFound, otherStore.StatusCode);
-                Assert.Equal("This store is not available yet", await ErrorAsync(otherStore));
-
                 var forged = await PostAsync(path, host, "integration-edge-key-that-is-long-enough-00000");
                 Assert.Equal(HttpStatusCode.NotFound, forged.StatusCode);
                 Assert.Equal("Store not found", await ErrorAsync(forged));
@@ -125,6 +122,51 @@ public class StorefrontHostApiTests(ApiFixture api)
         }
         finally
         {
+            await DeleteTenantAsync(db, other);
+        }
+    }
+
+    [Fact]
+    public async Task A_customer_of_one_store_is_a_stranger_in_another()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var other = await CreateTenantAsync(db);
+        var email = $"two-stores-{Guid.NewGuid():N}@example.test";
+        const string password = "long-enough-password";
+        try
+        {
+            var host = await AddDomainAsync(db, other, verified: true);
+            var body = JsonSerializer.Serialize(new { email, password, first_name = "Two", last_name = "Stores" });
+
+            var registered = await PostAsync("/api/v1/auth/register", host, ApiFixture.StorefrontEdgeKey, body);
+            Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+            var token = JsonDocument.Parse(await registered.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("accessToken").GetString()!;
+            Assert.Equal(other, await db.ExecuteScalarAsync<string>("SELECT tenant_id FROM customer_accounts WHERE email = @email", new { email }));
+
+            // The first tenant's store (no host) knows neither the login nor the token.
+            using var login = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { email, password }), System.Text.Encoding.UTF8, "application/json"),
+            };
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().SendAsync(login, Cancel)).StatusCode);
+
+            using var bookings = new HttpRequestMessage(HttpMethod.Get, "/api/v1/reservations/mine");
+            bookings.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            var foreign = await api.CreateClient().SendAsync(bookings, Cancel);
+            Assert.Equal(HttpStatusCode.Unauthorized, foreign.StatusCode);
+            Assert.Equal("Invalid token", await ErrorAsync(foreign));
+
+            // A second account with the same email is a different customer, of the first tenant.
+            using var again = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register")
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+            };
+            Assert.Equal(HttpStatusCode.Created, (await api.CreateClient().SendAsync(again, Cancel)).StatusCode);
+            Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT tenant_id) FROM customer_accounts WHERE email = @email", new { email }));
+        }
+        finally
+        {
+            await db.ExecuteAsync("DELETE FROM customer_accounts WHERE email = @email", new { email });
             await DeleteTenantAsync(db, other);
         }
     }
@@ -178,11 +220,11 @@ public class StorefrontHostApiTests(ApiFixture api)
     }
 
     /// <summary>A POST as the edge sends it from a browser on the store: with Origin, an empty JSON body.</summary>
-    private async Task<HttpResponseMessage> PostAsync(string path, string host, string key)
+    private async Task<HttpResponseMessage> PostAsync(string path, string host, string key, string json = "{}")
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
-            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
         };
         request.Headers.TryAddWithoutValidation("Origin", ApiFixture.ClientOrigin);
         request.Headers.TryAddWithoutValidation(StorefrontEdge.HostHeader, host);

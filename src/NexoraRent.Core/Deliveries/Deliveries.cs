@@ -93,9 +93,6 @@ public static class DeliveryValues
     public static readonly IReadOnlyList<string> Types = ["delivery", "return_pickup"];
 
     public static readonly IReadOnlyList<string> Statuses = ["assigned", EnRoute, "arrived", Completed, "cancelled"];
-
-    /// <summary>The roles <c>GET /drivers</c> lists, and so the users a delivery can be given to.</summary>
-    public static readonly IReadOnlyList<string> DriverRoles = ["staff", "driver", "manager", "owner"];
 }
 
 /// <summary>Reads the bodies of the <c>/admin/deliveries</c> writes.</summary>
@@ -166,7 +163,7 @@ public interface IDeliveryRepository
 
     Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, CancellationToken cancellationToken);
 
-    /// <summary>Assigns a delivery; the driver must have one of <see cref="DeliveryValues.DriverRoles"/> and an active membership in the tenant.</summary>
+    /// <summary>Assigns a delivery; the driver must hold one of <see cref="Tenancy.TenantRoles.Drivers"/> in an active membership of the tenant.</summary>
     Task<DeliveryWrite> CreateAsync(string tenantId, NewDelivery delivery, CancellationToken cancellationToken);
 
     /// <summary>Sets the status, stamping <c>started_at</c> or <c>completed_at</c>; null when there is no such delivery.</summary>
