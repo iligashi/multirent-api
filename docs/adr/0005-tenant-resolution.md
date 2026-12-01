@@ -1,6 +1,6 @@
 # 5. Tenant resolution: storefront host or validated staff membership
 
-**Status:** proposed · December 2026 · Blueprint ADR-0003 · §19 Q11 (answered by the owner)
+**Status:** accepted · December 2026 · Blueprint ADR-0003 · §19 Q11 (answered by the owner)
 
 ## Context
 

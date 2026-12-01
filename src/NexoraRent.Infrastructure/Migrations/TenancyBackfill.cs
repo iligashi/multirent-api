@@ -1,0 +1,283 @@
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using MySqlConnector;
+using NexoraRent.Core.Tenancy;
+
+namespace NexoraRent.Infrastructure.Migrations;
+
+/// <summary>What one <see cref="TenancyBackfill.RunAsync"/> did.</summary>
+/// <param name="TenantId">The initial tenant, or null when the database has several tenants.</param>
+/// <param name="TenantCreated">True when this run created the initial tenant.</param>
+/// <param name="RowsAssigned">Rows whose NULL <c>tenant_id</c> was set to the initial tenant.</param>
+/// <param name="MembershipsSynced">Memberships created or changed to match <c>users.role</c>.</param>
+public sealed record BackfillResult(string? TenantId, bool TenantCreated, int RowsAssigned, int MembershipsSynced);
+
+/// <summary>
+/// Step 2 of the tenancy rollout (docs/adr/0007-tenant-aware-keys.md, "backfill"). Run by
+/// <c>migrate</c> after the SQL files and by <c>seed</c>; safe to run any number of times.
+/// <list type="number">
+/// <item>Creates the initial tenant, with one legal entity and one brand, when there is none.</item>
+/// <item>While the database has exactly one tenant, gives every tenant-owned row with a NULL
+/// <c>tenant_id</c> to it. Until step 3 makes the column NOT NULL, the current code keeps inserting
+/// rows without one, so every deploy assigns them again.</item>
+/// <item>While <c>users.role</c> exists, keeps each staff user's membership and role in step with it
+/// (<see cref="TenantRoles.FromLegacyUserRole"/>), so nobody gains or loses access.</item>
+/// </list>
+/// With more than one tenant nothing is assigned: a NULL <c>tenant_id</c> then is a bug, and
+/// <see cref="CountUnassignedAsync"/> reports it instead of guessing an owner.
+/// </summary>
+public static class TenancyBackfill
+{
+    /// <summary>Every existing tenant-owned table (docs/saas/data-ownership.md).</summary>
+    public static IReadOnlyList<string> TenantOwnedTables { get; } =
+    [
+        "locations", "cars", "car_images", "extras", "reservations", "reservation_extras",
+        "seasonal_pricing", "pricing_rules", "reviews", "blog_posts", "contact_messages", "settings",
+        "car_expenses", "maintenance_types", "maintenance_records", "loyalty_accounts",
+        "loyalty_transactions", "loyalty_rewards", "notification_templates", "notification_log",
+        "delivery_assignments", "driver_locations", "admin_audit_log",
+    ];
+
+    /// <summary>Subdomains that can never be a tenant or brand slug (ADR 5).</summary>
+    public static IReadOnlySet<string> ReservedSlugs { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "app", "api", "www", "admin", "platform", "status", "mail", "smtp", "static", "assets",
+        "cdn", "help", "support", "docs", "blog", "dev", "staging", "test", "localhost",
+    };
+
+    private static readonly Dictionary<char, string> Transliterations = BuildTransliterations();
+
+    private static Dictionary<char, string> BuildTransliterations()
+    {
+        var table = new Dictionary<char, string> { ['ß'] = "ss", ['æ'] = "ae", ['œ'] = "oe", ['ø'] = "o", ['đ'] = "d", ['ł'] = "l" };
+        foreach (var (ascii, letters) in new[]
+        {
+            ("a", "àáâãäåāăą"),
+            ("c", "çćč"),
+            ("d", "ď"),
+            ("e", "èéêëēėęě"),
+            ("g", "ğ"),
+            ("i", "ìíîïīı"),
+            ("n", "ñńň"),
+            ("o", "òóôõöōő"),
+            ("r", "ř"),
+            ("s", "śšş"),
+            ("t", "ťţ"),
+            ("u", "ùúûüūůű"),
+            ("y", "ýÿ"),
+            ("z", "źżž"),
+        })
+        {
+            foreach (var letter in letters)
+            {
+                table[letter] = ascii;
+            }
+        }
+
+        return table;
+    }
+
+    private const string DefaultName = "NexoraRent";
+    private const string FallbackSlug = "main";
+    private const int MaxSlugLength = 63;
+
+    public static async Task<BackfillResult> RunAsync(MySqlConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var tenants = (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT id FROM tenants ORDER BY created_at, id LIMIT 2 FOR UPDATE", transaction: transaction, cancellationToken: cancellationToken))).ToList();
+        if (tenants.Count > 1)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return new BackfillResult(null, false, 0, 0);
+        }
+
+        var created = tenants.Count == 0;
+        var tenantId = created ? await CreateInitialTenantAsync(connection, transaction, cancellationToken) : tenants[0];
+
+        var assigned = 0;
+        foreach (var table in TenantOwnedTables)
+        {
+            assigned += await connection.ExecuteAsync(new CommandDefinition(
+                $"UPDATE `{table}` SET tenant_id = @tenantId WHERE tenant_id IS NULL",
+                new { tenantId }, transaction, commandTimeout: 0, cancellationToken: cancellationToken));
+        }
+
+        var synced = await HasLegacyRoleColumnAsync(connection, transaction, cancellationToken)
+            ? await SyncLegacyMembershipsAsync(connection, transaction, tenantId, cancellationToken)
+            : 0;
+
+        await transaction.CommitAsync(cancellationToken);
+        return new BackfillResult(tenantId, created, assigned, synced);
+    }
+
+    /// <summary>Rows of each tenant-owned table that still have no tenant; empty when there are none.</summary>
+    public static async Task<IReadOnlyDictionary<string, long>> CountUnassignedAsync(MySqlConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var table in TenantOwnedTables)
+        {
+            var count = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                $"SELECT COUNT(*) FROM `{table}` WHERE tenant_id IS NULL", cancellationToken: cancellationToken));
+            if (count > 0)
+            {
+                counts[table] = count;
+            }
+        }
+
+        return counts;
+    }
+
+    /// <summary>
+    /// A subdomain-safe slug: lowercase ASCII letters, digits and single hyphens, at most 63
+    /// characters, not reserved. Latin letters with accents lose them ("Ë" becomes "e", "ß" "ss").
+    /// A table, not Unicode normalization: the API runs with invariant globalization, where
+    /// normalization leaves non-ASCII text unchanged.
+    /// </summary>
+    public static string Slugify(string? name)
+    {
+        var builder = new StringBuilder();
+        foreach (var character in name ?? string.Empty)
+        {
+            var lower = char.ToLowerInvariant(character);
+            if (lower is >= 'a' and <= 'z' or >= '0' and <= '9')
+            {
+                builder.Append(lower);
+            }
+            else if (Transliterations.TryGetValue(lower, out var ascii))
+            {
+                builder.Append(ascii);
+            }
+            else if (builder.Length > 0 && builder[^1] != '-')
+            {
+                builder.Append('-');
+            }
+        }
+
+        var slug = builder.ToString().Trim('-');
+        if (slug.Length > MaxSlugLength)
+        {
+            slug = slug[..MaxSlugLength].TrimEnd('-');
+        }
+
+        return slug.Length == 0 || ReservedSlugs.Contains(slug) ? FallbackSlug : slug;
+    }
+
+    private static async Task<string> CreateInitialTenantAsync(MySqlConnection connection, MySqlTransaction transaction, CancellationToken cancellationToken)
+    {
+        var settings = (await connection.QueryAsync<(string Key, string Value)>(new CommandDefinition(
+                "SELECT `key`, `value` FROM settings WHERE `key` IN ('company_name', 'company_address', 'currency')",
+                transaction: transaction, cancellationToken: cancellationToken)))
+            .ToDictionary(row => row.Key, row => JsonString(row.Value), StringComparer.Ordinal);
+
+        var name = settings.GetValueOrDefault("company_name") ?? DefaultName;
+        var currency = settings.GetValueOrDefault("currency") is { Length: 3 } code ? code.ToUpperInvariant() : "EUR";
+        var slug = Slugify(name);
+        var tenantId = Guid.NewGuid().ToString();
+        var legalEntityId = Guid.NewGuid().ToString();
+
+        await connection.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO tenants (id, slug, name, status) VALUES (@tenantId, @slug, @name, 'active');
+            INSERT INTO legal_entities (id, tenant_id, legal_name, address, currency)
+              VALUES (@legalEntityId, @tenantId, @name, @address, @currency);
+            INSERT INTO brands (id, tenant_id, legal_entity_id, slug, name)
+              VALUES (@brandId, @tenantId, @legalEntityId, @slug, @name);
+            """,
+            new
+            {
+                tenantId, slug, name, legalEntityId, currency,
+                address = settings.GetValueOrDefault("company_address"),
+                brandId = Guid.NewGuid().ToString(),
+            },
+            transaction, cancellationToken: cancellationToken));
+
+        return tenantId;
+    }
+
+    private static async Task<bool> HasLegacyRoleColumnAsync(MySqlConnection connection, MySqlTransaction transaction, CancellationToken cancellationToken) =>
+        await connection.ExecuteScalarAsync<long>(new CommandDefinition("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'role'
+            """, transaction: transaction, cancellationToken: cancellationToken)) > 0;
+
+    /// <summary>
+    /// One active membership with exactly the mapped role for each staff user, and a removed
+    /// membership (no roles) for anyone who no longer has a staff role. A changed membership gets a
+    /// new <c>permissions_version</c>, so cached permissions are dropped.
+    /// </summary>
+    private static async Task<int> SyncLegacyMembershipsAsync(MySqlConnection connection, MySqlTransaction transaction, string tenantId, CancellationToken cancellationToken)
+    {
+        // CASE u.role WHEN 'owner' THEN 'tenant_owner' ... END, from the one mapping in Core.
+        var mapping = TenantRoles.FromLegacyUserRole;
+        var roleCase = "CASE u.role " + string.Concat(mapping.Keys.Select((_, index) => $"WHEN @legacy{index} THEN @mapped{index} ")) + "END";
+        var parameters = new DynamicParameters(new { tenantId, staffRoles = mapping.Keys.ToArray() });
+        var index = 0;
+        foreach (var (legacy, mapped) in mapping)
+        {
+            parameters.Add($"legacy{index}", legacy);
+            parameters.Add($"mapped{index}", mapped);
+            index++;
+        }
+
+        var changed = await connection.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO tenant_memberships (id, tenant_id, user_id, status)
+            SELECT UUID(), @tenantId, u.id, 'active' FROM users u
+            WHERE u.role IN @staffRoles
+              AND NOT EXISTS (SELECT 1 FROM tenant_memberships m WHERE m.tenant_id = @tenantId AND m.user_id = u.id)
+            """, parameters, transaction, cancellationToken: cancellationToken));
+
+        changed += await connection.ExecuteAsync(new CommandDefinition("""
+            UPDATE tenant_memberships m JOIN users u ON u.id = m.user_id
+            SET m.status = IF(u.role IN @staffRoles, 'active', 'removed'),
+                m.permissions_version = m.permissions_version + 1
+            WHERE m.tenant_id = @tenantId
+              AND m.status <> IF(u.role IN @staffRoles, 'active', 'removed')
+            """, parameters, transaction, cancellationToken: cancellationToken));
+
+        // An active membership whose roles are about to change (a role that is not the mapped
+        // one, or the mapped one missing) gets a new permissions_version first.
+        changed += await connection.ExecuteAsync(new CommandDefinition($"""
+            UPDATE tenant_memberships m JOIN users u ON u.id = m.user_id
+            SET m.permissions_version = m.permissions_version + 1
+            WHERE m.tenant_id = @tenantId AND u.role IN @staffRoles
+              AND (EXISTS (SELECT 1 FROM membership_role_assignments a
+                           WHERE a.tenant_id = m.tenant_id AND a.membership_id = m.id AND a.role_key <> {roleCase})
+                   OR NOT EXISTS (SELECT 1 FROM membership_role_assignments a
+                           WHERE a.tenant_id = m.tenant_id AND a.membership_id = m.id AND a.role_key = {roleCase}))
+            """, parameters, transaction, cancellationToken: cancellationToken));
+
+        // Drop roles that no longer match users.role (all roles of a removed membership), then add
+        // the mapped role where it is missing.
+        await connection.ExecuteAsync(new CommandDefinition($"""
+            DELETE a FROM membership_role_assignments a
+            JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.membership_id
+            JOIN users u ON u.id = m.user_id
+            WHERE a.tenant_id = @tenantId AND NOT (a.role_key <=> {roleCase})
+            """, parameters, transaction, cancellationToken: cancellationToken));
+
+        await connection.ExecuteAsync(new CommandDefinition($"""
+            INSERT IGNORE INTO membership_role_assignments (tenant_id, membership_id, role_key)
+            SELECT m.tenant_id, m.id, {roleCase} FROM tenant_memberships m
+            JOIN users u ON u.id = m.user_id
+            WHERE m.tenant_id = @tenantId AND u.role IN @staffRoles
+            """, parameters, transaction, cancellationToken: cancellationToken));
+
+        return changed;
+    }
+
+    private static string? JsonString(string value)
+    {
+        try
+        {
+            return JsonElement.Parse(value) is { ValueKind: JsonValueKind.String } element ? element.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return value;
+        }
+    }
+}

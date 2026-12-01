@@ -117,6 +117,15 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
                 ran.Add(migration.Name);
             }
 
+            // Still under the migration lock, so two deploys never backfill at once.
+            var backfill = await TenancyBackfill.RunAsync(connection, cancellationToken);
+            LogBackfill(backfill.TenantId ?? "(several tenants)", backfill.TenantCreated, backfill.RowsAssigned, backfill.MembershipsSynced);
+            var unassigned = await TenancyBackfill.CountUnassignedAsync(connection, cancellationToken);
+            if (unassigned.Count > 0)
+            {
+                LogUnassigned(string.Join(", ", unassigned.Select(table => $"{table.Key}={table.Value}")));
+            }
+
             return ran;
         }
         finally
@@ -149,4 +158,10 @@ public sealed partial class MigrationRunner(ILogger<MigrationRunner> logger)
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Migration {Name} applied")]
     private partial void LogApplied(string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Tenancy backfill: tenant {TenantId} (created: {Created}), {Rows} rows assigned, {Memberships} memberships synced")]
+    private partial void LogBackfill(string tenantId, bool created, int rows, int memberships);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Rows without a tenant in a multi-tenant database: {Tables}")]
+    private partial void LogUnassigned(string tables);
 }

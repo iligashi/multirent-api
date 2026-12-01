@@ -1,3 +1,4 @@
+using NexoraRent.Core.Tenancy;
 using NexoraRent.Infrastructure.Migrations;
 
 namespace NexoraRent.UnitTests;
@@ -12,6 +13,7 @@ public class MigrationTests
             [
                 "001_initial_schema.sql", "002_features.sql", "004_admin_audit_log.sql",
                 "005_booking_and_session_safety.sql", "006_admin_audit_change_summary.sql",
+                "007_tenancy_expand.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));
@@ -52,5 +54,48 @@ public class MigrationTests
             Assert.Throws<InvalidOperationException>(() => DatabaseSeed.OwnerPassword(null, isProduction: true)).Message);
         Assert.Equal("SEED_ADMIN_PASSWORD must be at least 12 characters",
             Assert.Throws<InvalidOperationException>(() => DatabaseSeed.OwnerPassword("short", isProduction: false)).Message);
+    }
+
+    [Theory]
+    [InlineData("Nexora Rent a Car", "nexora-rent-a-car")]
+    [InlineData("  Drenas -- Rent  ", "drenas-rent")]
+    [InlineData("Rent Ë Çka", "rent-e-cka")]
+    [InlineData("Straße Šport Łódź", "strasse-sport-lodz")]
+    [InlineData("", "main")]
+    [InlineData("!!!", "main")]
+    [InlineData("App", "main")]
+    [InlineData("www", "main")]
+    public void Tenant_slugs_are_subdomain_safe_and_never_reserved(string name, string expected)
+    {
+        Assert.Equal(expected, TenancyBackfill.Slugify(name));
+    }
+
+    [Fact]
+    public void Slugs_are_cut_to_63_characters_without_a_trailing_hyphen()
+    {
+        var slug = TenancyBackfill.Slugify(new string('a', 62) + " bcd");
+
+        Assert.Equal(new string('a', 62), slug);
+    }
+
+    [Fact]
+    public void Every_staff_role_of_the_users_table_maps_to_a_tenant_role_and_customers_to_none()
+    {
+        // users.role is ENUM('customer','staff','manager','owner','driver') (002_features.sql).
+        Assert.Equal(["driver", "manager", "owner", "staff"], TenantRoles.FromLegacyUserRole.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(TenantRoles.Owner, TenantRoles.FromLegacyUserRole["owner"]);
+        Assert.Equal(TenantRoles.Administrator, TenantRoles.FromLegacyUserRole["manager"]);
+        Assert.Equal(TenantRoles.LegacyOperationsStaff, TenantRoles.FromLegacyUserRole["staff"]);
+        Assert.Equal(TenantRoles.DeliveryDriver, TenantRoles.FromLegacyUserRole["driver"]);
+    }
+
+    [Fact]
+    public void The_backfill_covers_every_table_the_expand_migration_gives_a_tenant_id()
+    {
+        var sql = MigrationRunner.All.Single(migration => migration.Name == "007_tenancy_expand.sql").Sql;
+        var altered = System.Text.RegularExpressions.Regex.Matches(sql, @"ALTER TABLE (\w+) ADD COLUMN tenant_id")
+            .Select(match => match.Groups[1].Value);
+
+        Assert.Equal(altered.Order(StringComparer.Ordinal), TenancyBackfill.TenantOwnedTables.Order(StringComparer.Ordinal));
     }
 }

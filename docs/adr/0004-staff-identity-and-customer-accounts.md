@@ -1,6 +1,6 @@
 # 4. Global staff identities, per-tenant customer accounts
 
-**Status:** proposed · December 2026 · Blueprint ADR-0002 · §19 Q3 (answered by the owner)
+**Status:** accepted · December 2026 · Blueprint ADR-0002 · §19 Q3 (answered by the owner)
 
 ## Context
 
