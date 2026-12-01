@@ -65,5 +65,9 @@ ledger, inspections and documents (tenant), each classified here when designed.
 The backfill ([ADR 7](../adr/0007-tenant-aware-keys.md), step 2) creates one tenant from the
 current `settings` (company name), one legal entity and one brand, and sets `tenant_id`
 everywhere. Users with `role = customer` become customer accounts with the same id. A staff
-user who has reservations of their own also gets a customer account (a new id) and those
-reservations move to it, because staff identities never book ([ADR 4](../adr/0004-staff-identity-and-customer-accounts.md)).
+user with customer history of their own (reservations, reviews, a loyalty account and its
+transactions, notification log rows) also gets a customer account with a new id, and **all**
+of those rows move to it in the same backfill step, because staff identities never book
+([ADR 4](../adr/0004-staff-identity-and-customer-accounts.md)). The step's check query must
+find no `reservations`, `reviews`, `loyalty_accounts` or `notification_log` row whose
+customer reference is not a `customer_accounts` id of the same tenant.

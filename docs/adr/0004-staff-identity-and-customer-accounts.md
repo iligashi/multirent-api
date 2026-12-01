@@ -40,7 +40,10 @@ In the initial tenant (blueprint §14): `role = customer` rows move to `customer
 the same id, so existing reservation, review and loyalty references stay valid; their
 password hashes move as they are, so customers keep their passwords. `staff`, `manager`,
 `owner` and `driver` rows stay in `users` and get a membership with the mapped roles
-([ADR 6](0006-rbac-permissions.md)). Existing refresh sessions are revoked once at cutover.
+([ADR 6](0006-rbac-permissions.md)). A staff user with their own customer history
+(reservations, reviews, loyalty, notification log) also gets a customer account, and all of
+that history moves to it ([data ownership map](../saas/data-ownership.md#existing-data-in-the-initial-tenant)).
+Existing refresh sessions are revoked once at cutover.
 
 ## Consequences
 
