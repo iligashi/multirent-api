@@ -155,7 +155,7 @@ public class UploadApiTests(ApiFixture api)
         return await Client.SendAsync(request, Cancel);
     }
 
-    private static byte[] Png(int width, int height)
+    internal static byte[] Png(int width, int height)
     {
         using var image = Image.Black(width, height).Linear([1], [90]).Cast(Enums.BandFormat.Uchar);
         return image.PngsaveBuffer();

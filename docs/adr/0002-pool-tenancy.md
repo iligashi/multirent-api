@@ -30,7 +30,11 @@ four layers, all required:
    There is no "get by id" without a tenant.
 3. **Composite keys** ([ADR 7](0007-tenant-aware-keys.md)): a row of tenant A cannot
    reference a row of tenant B, even if the application forgets to check.
-4. **The cross-tenant test matrix** (blueprint §13.2) runs in CI for every route group.
+4. **The cross-tenant test matrix** (blueprint §13.2) runs in CI for every route
+   (`CrossTenantMatrixTests`). Two companies with a row in every tenant-owned table probe each
+   other as staff, as a store and as a customer: another tenant's id is a 404, a write naming
+   it is refused, no response holds its ids or texts, and its rows are unchanged afterwards.
+   A mapped route with neither a probe nor a written exemption fails the build.
 
 Keep connection creation behind the one factory (`MySqlConnectionFactory`), which can later
 take a `TenantId`, so a Bridge or Silo tenant can be routed to its own database without touching

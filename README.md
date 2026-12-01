@@ -121,7 +121,9 @@ dotnet test --solution NexoraRent.slnx
 ```
 
 Integration tests need Docker. Without it they are skipped locally; CI sets `REQUIRE_DOCKER=true`
-so they always run there.
+so they always run there. To run them against a MySQL server of your own instead, set
+`TEST_MYSQL_CONNECTION` to a connection string for an empty database whose name ends in `_test`
+(every table in it is emptied), with `AllowUserVariables=true`.
 
 ## Connect the frontend
 
