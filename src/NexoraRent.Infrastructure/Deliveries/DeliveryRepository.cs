@@ -31,6 +31,9 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         WHERE a.role_key IN @driverRoles
         """;
 
+    // An array, so Dapper expands it into IN (...): IReadOnlyList<string> maps to JSON (JsonStringListHandler).
+    private static readonly string[] DriverRoles = [.. TenantRoles.Drivers];
+
     public async Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paging);
@@ -69,7 +72,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<DeliveryDriver>(new CommandDefinition(
             $"SELECT d.id, d.first_name, d.last_name, d.phone FROM ({TenantDriverSql}) d ORDER BY d.first_name, d.id",
-            new { tenantId, driverRoles = TenantRoles.Drivers },
+            new { tenantId, driverRoles = DriverRoles },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
@@ -104,7 +107,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         // Express takes any user id; only the users GET /drivers offers can be given a delivery.
         var isDriver = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
             $"SELECT COUNT(*) FROM ({TenantDriverSql}) d WHERE d.id = @DriverId",
-            new { tenantId, delivery.DriverId, driverRoles = TenantRoles.Drivers },
+            new { tenantId, delivery.DriverId, driverRoles = DriverRoles },
             cancellationToken: cancellationToken)) > 0;
         if (!isDriver)
         {
