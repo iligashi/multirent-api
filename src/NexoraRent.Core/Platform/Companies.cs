@@ -138,7 +138,7 @@ public interface IPlatformCompanyRepository
     /// least <see cref="CompanyRequest.MinNewPasswordLength"/> characters. Single use.
     /// </summary>
     Task<InvitationAccept> AcceptInvitationAsync(
-        string invitationTokenHash, AcceptInvitationInput input, IPasswordHasher passwords, CancellationToken cancellationToken);
+        string invitationTokenHash, AcceptInvitationInput input, IPasswordHasher passwords, string requestId, CancellationToken cancellationToken);
 }
 
 /// <summary>The bodies of the platform company routes.</summary>

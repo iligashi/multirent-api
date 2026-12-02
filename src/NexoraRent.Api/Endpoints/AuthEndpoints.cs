@@ -146,7 +146,7 @@ internal static class AuthEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
-        var result = await companies.AcceptInvitationAsync(OwnerInvitationTokens.Hash(input.Token), input, passwords, cancellationToken);
+        var result = await companies.AcceptInvitationAsync(OwnerInvitationTokens.Hash(input.Token), input, passwords, context.TraceIdentifier, cancellationToken);
         return result.Status switch
         {
             InvitationAcceptStatus.Invalid => ErrorHandling.Error(StatusCodes.Status400BadRequest, "This invitation is invalid, used or expired"),

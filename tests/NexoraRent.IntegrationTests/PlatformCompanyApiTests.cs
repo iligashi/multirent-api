@@ -104,11 +104,9 @@ public class PlatformCompanyApiTests(ApiFixture api)
                 "SELECT action, actor_user_id, reason, request_id FROM platform_audit_events WHERE target_tenant_id = @tenantId ORDER BY id",
                 new { tenantId })).ToList();
             Assert.Equal(["tenant.create", "tenant_invitation.accept", "tenant.suspend", "tenant.reopen", "tenant.close"], audit.Select(row => row.Action));
-            Assert.All(audit.Where(row => row.Action.StartsWith("tenant.", StringComparison.Ordinal)), row =>
-            {
-                Assert.Equal(platformUser, row.Actor);
-                Assert.NotNull(row.RequestId);
-            });
+            Assert.All(audit, row => Assert.NotNull(row.RequestId));
+            Assert.All(audit.Where(row => row.Action.StartsWith("tenant.", StringComparison.Ordinal)), row => Assert.Equal(platformUser, row.Actor));
+            Assert.Equal(accepted.Headers.GetValues("X-Request-Id").Single(), audit.Single(row => row.Action == "tenant_invitation.accept").RequestId);
             Assert.Equal(new string?[] { null, null, "Unpaid invoice", "Paid", "Left" }, audit.Select(row => row.Reason));
         }
         finally

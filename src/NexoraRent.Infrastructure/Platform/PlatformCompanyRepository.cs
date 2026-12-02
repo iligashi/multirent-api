@@ -173,7 +173,7 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
     }
 
     public async Task<InvitationAccept> AcceptInvitationAsync(
-        string invitationTokenHash, AcceptInvitationInput input, IPasswordHasher passwords, CancellationToken cancellationToken)
+        string invitationTokenHash, AcceptInvitationInput input, IPasswordHasher passwords, string requestId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -244,7 +244,7 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
             """,
             new { invitation.TenantId, membershipId, invitation.RoleKey, invitation.Id }, transaction, cancellationToken: cancellationToken));
 
-        await AuditAsync(connection, transaction, new PlatformActor(userId, RequestId: null), "tenant_invitation.accept", invitation.TenantId, reason: null,
+        await AuditAsync(connection, transaction, new PlatformActor(userId, requestId), "tenant_invitation.accept", invitation.TenantId, reason: null,
             new { invitation_id = invitation.Id, role_key = invitation.RoleKey, account_created = user is null }, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
