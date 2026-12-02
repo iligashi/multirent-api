@@ -45,13 +45,28 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    close). Each route checks its own platform permission. The owner accepts at
    `POST /auth/staff/invitations/accept`: the token is shown once, stored as a SHA-256 hash,
    expires after 7 days and works once; an existing account must give its password.
-4. **Audit:** done for company management. Every create, invitation, acceptance and status change
-   writes its `platform_audit_events` row (actor, request, action, tenant, reason, summary) in
-   the same transaction. Support sessions (ADR 9) are still to build.
-5. **Tests:** partly done. `PlatformCompanyApiTests` checks that tenant staff, customers and
-   anonymous callers are refused on every `/api/v1/platform/*` route, and the matrix lists each
-   platform route with that reason. Still to do with support sessions: the platform routes join the cross-tenant matrix; tenant staff and customers get
-   403 on them, and platform staff get 403 on tenant routes outside a support session.
+4. **Audit:** done. Every create, invitation, acceptance and status change writes its
+   `platform_audit_events` row (actor, request, action, tenant, reason, summary) in the same
+   transaction.
+5. **Support sessions:** done (`012_support_sessions.sql`). A user with `platform.support.read`
+   (or `.write` for write mode) opens a session for one open company at
+   `POST /platform/companies/{id}/support-sessions` with a reason, an optional ticket reference,
+   a mode and at most 60 minutes; one open session per company and person, never extended.
+   `GET /platform/support-sessions` lists the caller's open ones, `POST …/{id}/end` ends one.
+   The admin app then calls `/api/v1/admin/*` with `X-Support-Session` instead of `X-Tenant-Id`:
+   the company and permissions come from the session (`read`: every `.read` permission; `write`:
+   the administrator role without staff management). Every request, refused ones included, is a
+   `support_session.request` event with method, path and status, recorded before it runs; writes
+   also mark `admin_audit_log.support_session_id`. The company's owners and administrators see
+   every session at `GET /admin/support-sessions` (`support_sessions.view`). Revoking the
+   platform role, suspending the company, ending or expiry close the session at once.
+6. **Tests:** done. `PlatformCompanyApiTests` checks that tenant staff, customers and anonymous
+   callers are refused on every `/api/v1/platform/*` route, and the matrix lists each platform
+   route. `SupportSessionApiTests` checks that platform staff get 403 on tenant routes without a
+   session, that a session opens only its company, that read mode refuses writes, and that
+   ended, expired, foreign and revoked sessions get 403.
+7. **Next:** MFA for staff sign-in, which ADR 9 requires before any platform role besides the
+   owner is granted; then the platform audit viewer.
 
 ## Decisions
 

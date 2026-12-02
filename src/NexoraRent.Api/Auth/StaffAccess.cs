@@ -1,4 +1,5 @@
 using NexoraRent.Api.Http;
+using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Auth;
@@ -12,6 +13,8 @@ namespace NexoraRent.Api.Auth;
 /// and may be left out when there is only one. No usable membership: 403 "Admin access required".</item>
 /// <item><see cref="RequirePermission"/> on an endpoint checks a named permission of that membership:
 /// 403 "Manager access required", the message managers-only routes had before.</item>
+/// <item>A platform user sends <c>X-Support-Session</c> instead (ADR 9): the tenant and the
+/// permissions come from their open session, and every request is recorded.</item>
 /// </list>
 /// The resolved <see cref="StaffContext"/> is available to endpoints through
 /// <see cref="StaffAccessExtensions.Staff"/>.
@@ -56,6 +59,11 @@ internal static class StaffAccess
                 return AdminRequired;
             }
 
+            if (http.Request.Headers.ContainsKey(SupportSessions.Header))
+            {
+                return await SupportAsync(context, next, user.Id);
+            }
+
             var memberships = await http.RequestServices.GetRequiredService<IMembershipRepository>()
                 .ListActiveAsync(user.Id, http.RequestAborted);
 
@@ -88,7 +96,68 @@ internal static class StaffAccess
             http.Items[ContextItem] = staff;
             return await next(context);
         }
+
+        /// <summary>
+        /// A platform user working in a company through a support session (ADR 9). The company and
+        /// the permissions come from the session, not from a membership. The request is recorded
+        /// before it runs, refused ones included; without the record it does not run. Its status
+        /// is added once the response is sent.
+        /// </summary>
+        private async ValueTask<object?> SupportAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next, string userId)
+        {
+            var http = context.HttpContext;
+            if (http.Request.Headers.ContainsKey(TenantHeader))
+            {
+                return ErrorHandling.Error(StatusCodes.Status400BadRequest, $"Send either {TenantHeader} or {SupportSessions.Header}, not both");
+            }
+
+            var sessionId = http.Request.Headers[SupportSessions.Header].ToString();
+            var sessions = http.RequestServices.GetRequiredService<ISupportSessionRepository>();
+            var session = Guid.TryParse(sessionId, out _)
+                ? await sessions.FindOpenAsync(sessionId, userId, http.RequestAborted)
+                : null;
+            if (session is null)
+            {
+                return SessionClosed;
+            }
+
+            // The platform role is read again on every request, so revoking it ends the access at once.
+            var roles = await http.RequestServices.GetRequiredService<IPlatformStaffRepository>().ListRolesAsync(userId, http.RequestAborted);
+            if (!PlatformRoles.PermissionsFor(roles).Contains(SupportSessions.PermissionFor(session.Mode)))
+            {
+                return SessionClosed;
+            }
+
+            var path = http.Request.Path.Add(http.Request.QueryString).ToString();
+            var eventId = await sessions.RecordRequestAsync(session, userId, http.TraceIdentifier, http.Request.Method, path, http.RequestAborted);
+            http.Response.OnCompleted(() => SetStatusAsync(http, sessions, eventId));
+
+            var staff = new StaffContext(session.TenantId, MembershipId: null, SupportSessions.PermissionsFor(session.Mode), session.Id);
+            if (permission is not null && !staff.Has(permission))
+            {
+                return AdminRequired;
+            }
+
+            http.Items[ContextItem] = staff;
+            return await next(context);
+        }
+
+        private static async Task SetStatusAsync(HttpContext http, ISupportSessionRepository sessions, long eventId)
+        {
+            try
+            {
+                await sessions.SetRequestStatusAsync(eventId, http.Response.StatusCode, CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The request itself is already recorded; only its status is missing.
+                http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaffAccess))
+                    .LogError(exception, "Support session request {EventId} status could not be recorded", eventId);
+            }
+        }
     }
+
+    private static readonly IResult SessionClosed = ErrorHandling.Error(StatusCodes.Status403Forbidden, "Support session is not open");
 
     private sealed class PermissionFilter(string permission, string message) : IEndpointFilter
     {

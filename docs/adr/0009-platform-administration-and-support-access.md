@@ -108,7 +108,11 @@ access and no impersonation of a staff member or customer.
   - `read`: every `*.read` permission of the Tenant Administrator role;
   - `write`: the Tenant Administrator role without role grants, ownership, refunds and exports.
 
-  Storefront and customer routes never accept a session.
+  Storefront and customer routes never accept a session. A suspended or closed company accepts
+  no session, as it accepts none of its own staff, and a person has at most one open session per
+  company. Refunds and exports have no permission of their own yet; when they get one, it stays
+  out of `write`. Only the company's owners and administrators see the session list
+  (`support_sessions.view`), never a session itself.
 - **Everything is recorded.** Every request in a session, reads included, writes a
   `platform_audit_events` row (actor, session, tenant, method, path, status). Writes also get
   the tenant's `admin_audit_log` row as today, marked with the session. The tenant's owner can

@@ -36,8 +36,60 @@ internal static class PlatformEndpoints
         MapTransition(companies, "/{id}/reopen", TenantTransition.Reopen, "PlatformReopenCompany");
         MapTransition(companies, "/{id}/close", TenantTransition.Close, "PlatformCloseCompany");
 
+        // Support sessions: the only way into a company's data. Opening one in write mode needs
+        // platform.support.write on top of the route's platform.support.read.
+        companies.MapPost("/{id}/support-sessions", OpenSupportSessionAsync)
+            .RequirePlatformPermission(PlatformPermissions.SupportRead)
+            .WithName("PlatformOpenSupportSession");
+        var support = platform.MapGroup("/support-sessions");
+        support.MapGet("/", ListOpenSupportSessionsAsync)
+            .RequirePlatformPermission(PlatformPermissions.SupportRead)
+            .WithName("PlatformListSupportSessions");
+        support.MapPost("/{id}/end", EndSupportSessionAsync)
+            .RequirePlatformPermission(PlatformPermissions.SupportRead)
+            .WithName("PlatformEndSupportSession");
+
         return api;
     }
+
+    private static async Task<IResult> OpenSupportSessionAsync(
+        string id, HttpContext context, ISupportSessionRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (session, issues) = SupportSessionRequest.ReadNew(body);
+        if (session is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        if (!context.Platform().Has(SupportSessions.PermissionFor(session.Mode)))
+        {
+            return ErrorHandling.Error(StatusCodes.Status403Forbidden, "Platform access required");
+        }
+
+        var result = await repository.OpenAsync(Actor(context), id, session, cancellationToken);
+        return result.Status switch
+        {
+            SupportSessionOpenStatus.NotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, CompanyNotFound),
+            SupportSessionOpenStatus.WrongStatus => ErrorHandling.Error(StatusCodes.Status409Conflict, $"The company is {result.CompanyStatus}"),
+            SupportSessionOpenStatus.AlreadyOpen => ErrorHandling.Error(StatusCodes.Status409Conflict, "You already have an open support session for this company; end it first"),
+            _ => Results.Json(new { support_session = result.Session }, statusCode: StatusCodes.Status201Created),
+        };
+    }
+
+    private static async Task<IResult> ListOpenSupportSessionsAsync(HttpContext context, ISupportSessionRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { support_sessions = await repository.ListOpenAsync(context.Platform().UserId, cancellationToken) });
+
+    private static async Task<IResult> EndSupportSessionAsync(
+        string id, HttpContext context, ISupportSessionRepository repository, CancellationToken cancellationToken) =>
+        await repository.EndAsync(Actor(context), id, cancellationToken)
+            ? Results.Ok(new { ended = true })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, "No open support session of yours has this id");
 
     private static void MapTransition(RouteGroupBuilder companies, string pattern, TenantTransition transition, string name) =>
         companies.MapPost(pattern, (string id, HttpContext context, IPlatformCompanyRepository repository, CancellationToken cancellationToken) =>

@@ -74,8 +74,8 @@ internal sealed partial class AdminAuditMiddleware(
             await using var connection = await connections.OpenAsync(CancellationToken.None);
             await connection.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO admin_audit_log (tenant_id, request_id, user_id, method, path, status_code, action, target_id, change_summary)
-                VALUES (@tenantId, @requestId, @userId, @method, @path, @statusCode, @action, @targetId, @changeSummary)
+                INSERT INTO admin_audit_log (tenant_id, request_id, user_id, method, path, status_code, action, target_id, change_summary, support_session_id)
+                VALUES (@tenantId, @requestId, @userId, @method, @path, @statusCode, @action, @targetId, @changeSummary, @supportSessionId)
                 """,
                 new
                 {
@@ -90,6 +90,8 @@ internal sealed partial class AdminAuditMiddleware(
                     action = action.Length > MaxActionLength ? action[..MaxActionLength] : action,
                     targetId = UuidPattern().Match(path) is { Success: true } match ? match.Value : null,
                     changeSummary = summary is null ? null : JsonSerializer.Serialize(summary),
+                    // A write made by platform staff in a support session (ADR 9).
+                    supportSessionId = context.StaffOrNull()?.SupportSessionId,
                 },
                 // Record the action even if the client hangs up: the change itself has been made.
                 cancellationToken: CancellationToken.None));

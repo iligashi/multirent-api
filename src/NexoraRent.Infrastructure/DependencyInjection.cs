@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<IMembershipRepository, MembershipRepository>();
         services.AddScoped<IPlatformStaffRepository, PlatformStaffRepository>();
         services.AddScoped<IPlatformCompanyRepository, PlatformCompanyRepository>();
+        services.AddScoped<ISupportSessionRepository, SupportSessionRepository>();
         services.AddSingleton<IDataTenant, DataTenant>();
         services.AddScoped<IStorefrontRepository, StorefrontRepository>();
         services.TryAddSingleton(TimeProvider.System);

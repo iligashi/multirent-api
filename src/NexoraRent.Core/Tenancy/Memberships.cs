@@ -21,9 +21,10 @@ public interface IMembershipRepository
 
 /// <summary>
 /// The tenant a staff request runs in, established once by the staff access filter from a
-/// validated membership. Never built from the request body.
+/// validated membership, or from an open support session of the platform (ADR 9), never both.
+/// Never built from the request body.
 /// </summary>
-public sealed record StaffContext(string TenantId, string MembershipId, IReadOnlySet<string> Permissions)
+public sealed record StaffContext(string TenantId, string? MembershipId, IReadOnlySet<string> Permissions, string? SupportSessionId = null)
 {
     public bool Has(string permission) => Permissions.Contains(permission);
 }
