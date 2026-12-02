@@ -1,13 +1,15 @@
-# Nexora Rent API (.NET)
+# MultiRent API (.NET)
 
-[![CI](https://github.com/iligashi/nexorarent-api/actions/workflows/ci.yml/badge.svg)](https://github.com/iligashi/nexorarent-api/actions/workflows/ci.yml)
+[![CI](https://github.com/iligashi/multirent-api/actions/workflows/ci.yml/badge.svg)](https://github.com/iligashi/multirent-api/actions/workflows/ci.yml)
 ![.NET](https://img.shields.io/badge/.NET-10_LTS-512BD4?logo=dotnet&logoColor=white)
 ![C#](https://img.shields.io/badge/C%23-14-239120?logo=csharp&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
 
-ASP.NET Core backend for **[Nexora Rent a Car](https://github.com/iligashi/nexorarent)**. It
-replaced the original Express API one route group at a time, without downtime, keeping its URLs,
-status codes, error messages and snake_case JSON, so the Next.js frontend did not change.
+ASP.NET Core backend for **[MultiRent](https://github.com/iligashi/multirent)**, a car rental
+platform where many rental companies each run their own storefront, fleet and staff. It started
+as the API of a single rental company's site: it replaced the original Express API one route
+group at a time, without downtime, keeping its URLs, status codes, error messages and snake_case
+JSON, so the Next.js frontend did not change.
 
 > **Status:** the migration is complete: every route is served here and the Express API has been
 > removed. The schema migrations live in this repo. See the [migration plan](docs/migration-plan.md)
@@ -72,7 +74,7 @@ multi-tenant SaaS (tenancy, identities, permissions) is tracked in [`docs/saas`]
 ## Run locally
 
 Requirements: [.NET 10 SDK](https://dotnet.microsoft.com/download) and the MySQL database from the
-nexorarent repo (`docker compose up -d` there, which listens on `127.0.0.1:3307`).
+[multirent](https://github.com/iligashi/multirent) repo (`docker compose up -d` there, which listens on `127.0.0.1:3307`).
 
 ```bash
 cp .env.example .env   # same DB and JWT values as the Express API
@@ -133,7 +135,7 @@ so they always run there. To run them against a MySQL server of your own instead
 
 ## Connect the frontend
 
-In the nexorarent repo, set `API_URL` to this API and `NEXT_PUBLIC_API_URL=/api/v1`: Next.js
+In the multirent repo, set `API_URL` to this API and `NEXT_PUBLIC_API_URL=/api/v1`: Next.js
 forwards `/api/v1` and `/uploads` here (`client/next.config.ts`), so the refresh cookie stays
 first-party.
 
@@ -141,3 +143,9 @@ Storefront requests may name their store by host: the edge sends `X-Nexora-Host`
 `X-Nexora-Edge-Key` (`STOREFRONT_EDGE_KEY`, see `.env.example`), and the host must be a
 verified row of `tenant_domains`. Requests without the header keep going to the initial
 company until `STOREFRONT_REQUIRE_HOST=true`.
+
+## Naming
+
+The product is called MultiRent. The .NET projects (`NexoraRent.*`), the `X-Nexora-*` edge
+headers and the `nexorarent.com` platform domain keep their original names, since renaming them
+would touch deployments and clients for no functional gain.
