@@ -26,7 +26,7 @@ public sealed class PlatformStaffRepository(MySqlConnectionFactory connections) 
 /// </summary>
 public static class PlatformOwnerBootstrap
 {
-    public const string AuditAction = "platform_staff.grant";
+    public const string AuditAction = PlatformStaffAudit.Grant;
 
     public static async Task<PlatformOwnerGrant> GrantAsync(MySqlConnection connection, string email, CancellationToken cancellationToken)
     {

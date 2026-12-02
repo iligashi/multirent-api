@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IMembershipRepository, MembershipRepository>();
         services.AddScoped<IPlatformStaffRepository, PlatformStaffRepository>();
+        services.AddScoped<IPlatformStaffAdminRepository, PlatformStaffAdminRepository>();
         services.AddScoped<IPlatformCompanyRepository, PlatformCompanyRepository>();
         services.AddScoped<ISupportSessionRepository, SupportSessionRepository>();
         services.AddScoped<IPlatformAuditRepository, PlatformAuditRepository>();
