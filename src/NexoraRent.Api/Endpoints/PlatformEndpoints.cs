@@ -12,6 +12,7 @@ namespace NexoraRent.Api.Endpoints;
 internal static class PlatformEndpoints
 {
     private const string CompanyNotFound = "Company not found";
+    private const string OwnRoles = "You cannot change your own platform roles";
 
     public static RouteGroupBuilder MapPlatformEndpoints(this RouteGroupBuilder api)
     {
@@ -49,6 +50,13 @@ internal static class PlatformEndpoints
             .RequirePlatformPermission(PlatformPermissions.SupportRead)
             .WithName("PlatformEndSupportSession");
 
+        // Platform staff (ADR 9): who holds which platform role. Only platform.staff.grant (the owner)
+        // sees or changes it; the first owner still comes from the grant-platform-owner command.
+        var staff = platform.MapGroup("/staff");
+        staff.MapGet("/", ListStaffAsync).RequirePlatformPermission(PlatformPermissions.StaffGrant).WithName("PlatformListStaff");
+        staff.MapPost("/", GrantRoleAsync).RequirePlatformPermission(PlatformPermissions.StaffGrant).WithName("PlatformGrantRole");
+        staff.MapPost("/{userId}/revoke", RevokeRoleAsync).RequirePlatformPermission(PlatformPermissions.StaffGrant).WithName("PlatformRevokeRole");
+
         // The audit log (ADR 9): every platform action, and every request made in a support session.
         var audit = platform.MapGroup("/audit");
         audit.MapGet("/", ListAuditAsync).RequirePlatformPermission(PlatformPermissions.AuditRead).WithName("PlatformListAudit");
@@ -58,6 +66,68 @@ internal static class PlatformEndpoints
             .WithName("PlatformAuditFilters");
 
         return api;
+    }
+
+    private static async Task<IResult> ListStaffAsync(IPlatformStaffAdminRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new
+        {
+            staff = await repository.ListAsync(cancellationToken),
+            roles = PlatformRoles.Roles.Select(role => new
+            {
+                key = role,
+                permissions = PlatformRoles.PermissionsFor([role]).Order(StringComparer.Ordinal),
+            }),
+        });
+
+    private static async Task<IResult> GrantRoleAsync(HttpContext context, IPlatformStaffAdminRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (input, issues) = PlatformStaffRequest.ReadGrant(body);
+        if (input is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        var result = await repository.GrantAsync(Actor(context), input, cancellationToken);
+        return result.Status switch
+        {
+            PlatformGrantStatus.NotStaff => ErrorHandling.Error(StatusCodes.Status404NotFound, "No staff account has this email"),
+            PlatformGrantStatus.Self => ErrorHandling.Error(StatusCodes.Status403Forbidden, OwnRoles),
+            PlatformGrantStatus.MfaNotEnabled => ErrorHandling.Error(
+                StatusCodes.Status409Conflict, "This person must set up two-factor sign-in before getting a platform role", "mfa_not_enabled"),
+            PlatformGrantStatus.AlreadyGranted => ErrorHandling.Error(StatusCodes.Status409Conflict, "This person already has this role"),
+            _ => Results.Json(new { grant = new { user_id = result.UserId, input.Email, role_key = input.RoleKey } }, statusCode: StatusCodes.Status201Created),
+        };
+    }
+
+    private static async Task<IResult> RevokeRoleAsync(
+        string userId, HttpContext context, IPlatformStaffAdminRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (input, issues) = PlatformStaffRequest.ReadRevoke(body);
+        if (input is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        var result = await repository.RevokeAsync(Actor(context), userId, input, cancellationToken);
+        return result.Status switch
+        {
+            PlatformRevokeStatus.NotGranted => ErrorHandling.Error(StatusCodes.Status404NotFound, "This person does not have this role"),
+            PlatformRevokeStatus.Self => ErrorHandling.Error(StatusCodes.Status403Forbidden, OwnRoles),
+            PlatformRevokeStatus.LastOwner => ErrorHandling.Error(StatusCodes.Status409Conflict, "The last platform owner cannot be removed"),
+            _ => Results.Ok(new { revoked = true, ended_support_sessions = result.EndedSupportSessions }),
+        };
     }
 
     private static async Task<IResult> ListAuditAsync(

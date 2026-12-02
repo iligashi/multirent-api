@@ -266,6 +266,9 @@ internal static class CrossTenantMatrix
         ["GET /api/v1/platform/audit"] = "Platform route: the audit log of every company, by design (ADR 9), for platform.audit.read only. PlatformAuditApiTests.",
         ["GET /api/v1/platform/audit/filters"] = "Platform route: the actions and people in the audit log, for platform.audit.read only. PlatformAuditApiTests.",
         ["POST /api/v1/platform/support-sessions/{id}/end"] = "Ends only the caller's own session. SupportSessionApiTests.",
+        ["GET /api/v1/platform/staff"] = "Platform route: who holds a platform role; no tenant data, for platform.staff.grant only. PlatformStaffApiTests.",
+        ["POST /api/v1/platform/staff"] = "Platform route: grants a platform role, which opens no tenant route (ADR 9). PlatformStaffApiTests.",
+        ["POST /api/v1/platform/staff/{userId}/revoke"] = "Platform route: revokes a platform role and ends the support sessions it allowed. PlatformStaffApiTests.",
         ["POST /api/v1/auth/staff/invitations/accept"] = "Joins the tenant of the invitation whose token is in the body; the token is the proof. PlatformCompanyApiTests.",
     };
 

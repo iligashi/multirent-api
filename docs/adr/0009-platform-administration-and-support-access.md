@@ -57,9 +57,13 @@ What they may do on the platform comes only from their
   so a customer's old `users` row (ADR 4) can never become one, and only while no owner exists:
   it is not a way to add owners. No endpoint can create the first
   platform role, and the last `platform_owner` cannot be revoked.
-- **Until staff accounts have a second factor, only the P0 owner exists.** Granting any other
-  platform role waits for MFA on staff sign-in. A platform session can change every company, so
-  it is the account most worth stealing.
+- **Granting and revoking** (since two-factor sign-in, ADR 10): a person with
+  `platform.staff.grant` (the owner) grants and revokes roles under `/api/v1/platform/staff`,
+  each time with a reason, and each change writes `platform_staff.grant` or
+  `platform_staff.revoke` in the same transaction. A role goes only to an account that already
+  works for an open company or the platform and has two-factor sign-in on; a customer's account
+  gets the same answer as an unknown email. Nobody changes their own roles. Revoking a role also
+  ends that person's open support sessions which their remaining roles no longer allow.
 - **Separate from tenants.** A platform role opens no `/api/v1/admin/*` route. A tenant
   membership opens no `/api/v1/platform/*` route. One person can hold both, and each request
   uses only the one its route belongs to.

@@ -74,7 +74,13 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    support session and UTC day. Requests made inside support sessions are left out unless asked
    for (`requests=include|only`) or one session is named. `GET /platform/audit/filters` lists the
    actions and people in the log.
-9. **Next:** granting platform roles from the platform area, now that MFA is in place.
+9. **Platform staff:** done. `GET /platform/staff` lists who holds which platform role;
+   `POST /platform/staff` grants one (`email`, `role_key`, `reason`) and
+   `POST /platform/staff/{userId}/revoke` revokes one (`role_key`, `reason`), both for
+   `platform.staff.grant` with a two-factor session. Only staff accounts with two-factor sign-in
+   on can get a role, nobody changes their own, the last owner stays, and a revocation ends the
+   support sessions it allowed. `PlatformStaffApiTests` covers each rule.
+10. **Next:** the independent security review (release blocker above).
 
 ## Decisions
 
