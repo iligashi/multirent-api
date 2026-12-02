@@ -44,6 +44,9 @@ internal static class AuthEndpoints
         // An owner invitation from the platform (ADR 9): the token in the body is the proof, used once.
         auth.MapPost("/staff/invitations/accept", AcceptInvitationAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("AcceptStaffInvitation");
 
+        // Where the signed-in staff user can work: their companies and platform permissions (ADR 6, 9).
+        auth.MapGet("/staff/access", StaffAccessAsync).RequireAuthorization().WithName("GetStaffAccess");
+
         auth.MapPost("/logout-all", LogoutAllAsync).RequireAuthorization().WithName("LogoutEverywhere");
 
         // The signed-in subject's own record: a customer's account is found by the token's tenant.
@@ -129,6 +132,32 @@ internal static class AuthEndpoints
         }
 
         return await VerifyAsync(context, input, credentials, passwords, signIn, cancellationToken);
+    }
+
+    private static async Task<IResult> StaffAccessAsync(
+        HttpContext context, IMembershipRepository memberships, IPlatformStaffRepository platform, CancellationToken cancellationToken)
+    {
+        var user = context.CurrentUser()!;
+        if (user.IsCustomer)
+        {
+            return ErrorHandling.Error(StatusCodes.Status403Forbidden, "Admin access required");
+        }
+
+        var companies = await memberships.ListCompaniesAsync(user.Id, cancellationToken);
+        var roles = await platform.ListRolesAsync(user.Id, cancellationToken);
+        return Results.Ok(new
+        {
+            // role: the display role of TenantRoles.DisplayRole for this company; access is still checked per request.
+            companies = companies.Select(company => new
+            {
+                company.Id,
+                company.Slug,
+                company.Name,
+                company.Status,
+                role = TenantRoles.DisplayRole(hasActiveMembership: true, company.Roles),
+            }),
+            platform = new { roles, permissions = PlatformRoles.PermissionsFor(roles).Order(StringComparer.Ordinal) },
+        });
     }
 
     private static async Task<IResult> AcceptInvitationAsync(

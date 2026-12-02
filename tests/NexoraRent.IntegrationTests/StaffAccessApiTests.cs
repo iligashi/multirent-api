@@ -147,6 +147,43 @@ public class StaffAccessApiTests(ApiFixture api)
         }
     }
 
+    [Fact]
+    public async Task The_access_route_lists_the_open_companies_and_platform_permissions_of_the_caller_only()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var userId = await CreateUserAsync(db);
+        var trial = await CreateTenantAsync(db, "trial");
+        var suspended = await CreateTenantAsync(db, "suspended");
+        try
+        {
+            await AddMembershipAsync(db, userId, trial, TenantRoles.Administrator);
+            await AddMembershipAsync(db, userId, suspended, TenantRoles.Owner);
+            await db.ExecuteAsync("INSERT INTO platform_staff_assignments (user_id, role_key) VALUES (@userId, 'platform_auditor')", new { userId });
+
+            var response = await SendAsync(HttpMethod.Get, "/api/v1/auth/staff/access", userId);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancel)).RootElement;
+
+            // The suspended company is not offered; the trial one is, with its display role.
+            var company = Assert.Single(body.GetProperty("companies").EnumerateArray());
+            Assert.Equal(trial, company.GetProperty("id").GetString());
+            Assert.Equal("trial", company.GetProperty("status").GetString());
+            Assert.Equal("manager", company.GetProperty("role").GetString());
+            Assert.Equal(["platform.audit.read", "platform.tenants.read"],
+                body.GetProperty("platform").GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+
+            using var customer = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/staff/access");
+            customer.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestData.CustomerToken(TestData.CustomerId));
+            Assert.Equal(HttpStatusCode.Forbidden, (await api.CreateClient().SendAsync(customer, Cancel)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().GetAsync("/api/v1/auth/staff/access", Cancel)).StatusCode);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DELETE FROM platform_staff_assignments WHERE user_id = @userId", new { userId });
+            await DeleteTenantsAsync(db, trial, suspended);
+        }
+    }
+
     private Task<HttpResponseMessage> GetDashboardAsync(string userId, string? tenantId = null) =>
         SendAsync(HttpMethod.Get, "/api/v1/admin/dashboard", userId, tenantId: tenantId);
 
