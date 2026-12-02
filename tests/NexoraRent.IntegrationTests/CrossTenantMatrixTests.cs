@@ -240,6 +240,7 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/auth/staff/logout"] = "Ends only the session in the caller's own cookie.",
         ["POST /api/v1/auth/logout-all"] = "Ends only the caller's own sessions.",
         ["PUT /api/v1/auth/me"] = "Changes only the caller's own account.",
+        ["GET /api/v1/auth/staff/access"] = "Lists only the caller's own memberships and platform roles: StaffAccessApiTests.",
         ["POST /api/v1/admin/cars"] = "Creates a car of the caller's tenant; the body names no row.",
         ["POST /api/v1/admin/blog"] = "Creates a post of the caller's tenant; the body names no row.",
         ["POST /api/v1/admin/maintenance/types"] = "Creates a type of the caller's tenant; the body names no row.",
@@ -295,6 +296,9 @@ internal static class CrossTenantMatrix
 
         // Admin: reviews.
         Read("GET /api/v1/admin/reviews", Actor.Staff),
+        Read("GET /api/v1/admin/cars", Actor.Staff),
+        Read("GET /api/v1/admin/locations", Actor.Staff),
+        Read("GET /api/v1/admin/extras", Actor.Staff),
         Hide("PUT /api/v1/admin/reviews/{id}/approve", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/approve"),
         Hide("PUT /api/v1/admin/reviews/{id}/reject", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/reject"),
         Hide("PUT /api/v1/admin/reviews/{id}/reply", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/reply", (o, f) => Json("""{"admin_reply":"Matrix"}""")),

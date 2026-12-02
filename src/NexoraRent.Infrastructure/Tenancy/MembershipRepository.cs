@@ -29,6 +29,36 @@ public sealed class MembershipRepository(MySqlConnectionFactory connections) : I
             .ToList();
     }
 
+    public async Task<IReadOnlyList<StaffCompany>> ListCompaniesAsync(string userId, CancellationToken cancellationToken)
+    {
+        const string sql = """
+            SELECT t.id, t.slug, t.name, t.status, a.role_key
+            FROM tenant_memberships m
+            JOIN tenants t ON t.id = m.tenant_id
+            LEFT JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
+            WHERE m.user_id = @userId AND m.status = 'active' AND t.status IN ('active', 'trial')
+            ORDER BY t.name, t.id, a.role_key
+            """;
+
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<CompanyRow>(new CommandDefinition(sql, new { userId }, cancellationToken: cancellationToken));
+        return rows
+            .GroupBy(row => (row.Id, row.Slug, row.Name, row.Status))
+            .Select(group => new StaffCompany(
+                group.Key.Id, group.Key.Slug, group.Key.Name, group.Key.Status,
+                group.Select(row => row.RoleKey).OfType<string>().ToList()))
+            .ToList();
+    }
+
+    private sealed class CompanyRow
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Slug { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public string Status { get; init; } = string.Empty;
+        public string? RoleKey { get; init; }
+    }
+
     private sealed class Row
     {
         public string MembershipId { get; init; } = string.Empty;

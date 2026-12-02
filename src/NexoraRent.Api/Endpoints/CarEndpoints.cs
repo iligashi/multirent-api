@@ -20,7 +20,8 @@ internal static class CarEndpoints
         return api;
     }
 
-    private static async Task<IResult> ListCars(
+    /// <summary>Also the admin list (<c>GET /admin/cars</c>), where the tenant comes from the staff membership.</summary>
+    internal static async Task<IResult> ListCars(
         RequestTenant tenant,
         ICarRepository repository,
         CancellationToken cancellationToken,

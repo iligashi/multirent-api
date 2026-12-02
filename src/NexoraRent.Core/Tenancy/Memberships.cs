@@ -3,6 +3,9 @@ namespace NexoraRent.Core.Tenancy;
 /// <summary>A staff user's active membership in an active (or trial) tenant, with its role keys.</summary>
 public sealed record StaffMembership(string MembershipId, string TenantId, IReadOnlyList<string> Roles);
 
+/// <summary>A company the staff user can work in, for the admin app's company picker.</summary>
+public sealed record StaffCompany(string Id, string Slug, string Name, string Status, IReadOnlyList<string> Roles);
+
 public interface IMembershipRepository
 {
     /// <summary>
@@ -11,6 +14,9 @@ public interface IMembershipRepository
     /// membership or a suspended tenant stops working at once.
     /// </summary>
     Task<IReadOnlyList<StaffMembership>> ListActiveAsync(string userId, CancellationToken cancellationToken);
+
+    /// <summary>The companies of <see cref="ListActiveAsync"/>, with their slug, name and status, ordered by name.</summary>
+    Task<IReadOnlyList<StaffCompany>> ListCompaniesAsync(string userId, CancellationToken cancellationToken);
 }
 
 /// <summary>
