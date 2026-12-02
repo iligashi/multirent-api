@@ -18,12 +18,14 @@ internal sealed record TokenSubject(string Id, SubjectType Type, string? TenantI
     public bool Is(User user) => Equals(Of(user));
 }
 
-internal sealed record RefreshClaims(TokenSubject Subject, string SessionId);
+/// <summary>A refresh token's subject and session, and whether the session began with a second factor.</summary>
+internal sealed record RefreshClaims(TokenSubject Subject, string SessionId, bool Mfa);
 
 /// <summary>
 /// Access and refresh tokens (HS256), each with <c>userId</c>, <c>typ</c> (<c>staff</c> or
 /// <c>customer</c>), for a customer <c>tid</c> (its tenant), <c>iat</c> and <c>exp</c>; refresh
-/// tokens add <c>jti</c>, their session. A token without a valid <c>typ</c>, such as one issued
+/// tokens add <c>jti</c>, their session. A staff session started with a second factor carries
+/// <c>amr: ["mfa"]</c> in both (docs/adr/0010-staff-mfa.md). A token without a valid <c>typ</c>, such as one issued
 /// before the customer-accounts cutover, is refused (docs/adr/0004-staff-identity-and-customer-accounts.md).
 /// No <c>nbf</c>, which would fail on a server whose clock is slightly behind.
 /// </summary>
@@ -32,6 +34,8 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
     public const string UserIdClaim = "userId";
     public const string TypeClaim = "typ";
     public const string TenantClaim = "tid";
+    public const string MethodsClaim = "amr";
+    public const string MfaMethod = "mfa";
 
     public static readonly TimeSpan AccessLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(7);
@@ -41,23 +45,23 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
     private readonly SigningCredentials _access = new(new SymmetricSecurityKey(secrets.Access), SecurityAlgorithms.HmacSha256);
     private readonly SigningCredentials _refresh = new(new SymmetricSecurityKey(secrets.Refresh), SecurityAlgorithms.HmacSha256);
 
-    public string CreateAccessToken(User subject)
+    public string CreateAccessToken(User subject, bool mfa = false)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var now = time.GetUtcNow();
-        var payload = Claims(TokenSubject.Of(subject));
+        var payload = Claims(TokenSubject.Of(subject), mfa);
         payload["iat"] = now.ToUnixTimeSeconds();
         payload["exp"] = (now + AccessLifetime).ToUnixTimeSeconds();
         return Sign(payload, _access);
     }
 
-    public IssuedRefreshToken CreateRefreshToken(User subject)
+    public IssuedRefreshToken CreateRefreshToken(User subject, bool mfa = false)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var now = time.GetUtcNow();
         var sessionId = Guid.NewGuid().ToString();
         var claims = TokenSubject.Of(subject);
-        var payload = Claims(claims);
+        var payload = Claims(claims, mfa);
         payload["iat"] = now.ToUnixTimeSeconds();
         payload["exp"] = (now + RefreshLifetime).ToUnixTimeSeconds();
         payload["jti"] = sessionId;
@@ -86,9 +90,17 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
         }
 
         return result.Claims.TryGetValue("jti", out var jti) && jti is string { Length: > 0 } session
-            ? new RefreshClaims(subject, session)
+            ? new RefreshClaims(subject, session, result.Claims.TryGetValue(MethodsClaim, out var methods) && HasMfa(methods))
             : null;
     }
+
+    /// <summary>Whether an <c>amr</c> claim value, one string or a list, names <c>mfa</c>.</summary>
+    public static bool HasMfa(object? methods) => methods switch
+    {
+        string single => single == MfaMethod,
+        IEnumerable<object> many => many.Any(method => method as string == MfaMethod),
+        _ => false,
+    };
 
     /// <summary>
     /// The subject of a token's claims: a <c>userId</c>, and <c>typ</c> <c>staff</c> without a tenant
@@ -114,7 +126,7 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
     /// <summary>The value stored in <c>refresh_token_sessions.token_hash</c>: lowercase hex SHA-256.</summary>
     public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    private static Dictionary<string, object> Claims(TokenSubject subject)
+    private static Dictionary<string, object> Claims(TokenSubject subject, bool mfa)
     {
         var claims = new Dictionary<string, object>
         {
@@ -124,6 +136,11 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
         if (subject.Type == SubjectType.Customer)
         {
             claims[TenantClaim] = subject.TenantId ?? throw new InvalidOperationException("A customer token needs the customer's tenant.");
+        }
+
+        if (mfa)
+        {
+            claims[MethodsClaim] = new[] { MfaMethod };
         }
 
         return claims;

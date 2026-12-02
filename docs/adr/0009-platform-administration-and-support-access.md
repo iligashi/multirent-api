@@ -148,7 +148,8 @@ The coverage guard keeps new platform routes in the matrix.
   repeat after an hour. That cost is intended.
 - One more database read per platform or support request (assignments or session), the same
   trade as ADR 6: revocation takes effect at once.
-- MFA for staff sign-in becomes a prerequisite for having more than one platform user.
+- MFA for staff sign-in becomes a prerequisite for having more than one platform user. Done in
+  [ADR 10](0010-staff-mfa.md): the platform area needs a two-factor session.
 
 ## Rejected
 

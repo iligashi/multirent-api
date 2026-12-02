@@ -29,7 +29,7 @@ public class SupportSessionApiTests(ApiFixture api)
         var support = await CreateUserAsync(db, PlatformRoles.Security);
         try
         {
-            var token = TestData.AccessToken(support);
+            var token = TestData.MfaToken(support);
             var a = first.Ids;
 
             // A platform role alone opens no company.
@@ -64,6 +64,11 @@ public class SupportSessionApiTests(ApiFixture api)
             Assert.Equal(HttpStatusCode.NotFound, (await AdminAsync(token, $"/api/v1/admin/customers/{second.Ids.Customer}", session: sessionId)).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await AdminAsync(token, "/api/v1/admin/cars", tenant: a.Tenant, session: sessionId)).StatusCode);
 
+            // The same person signed in with a password only cannot use it (ADR 10), and it is not recorded.
+            var passwordOnly = await AdminAsync(TestData.AccessToken(support), "/api/v1/admin/cars", session: sessionId);
+            Assert.Equal(HttpStatusCode.Forbidden, passwordOnly.StatusCode);
+            Assert.Equal("mfa_required", (await JsonAsync(passwordOnly)).GetProperty("code").GetString());
+
             // Read mode: no writes, and never the company's own list of sessions.
             Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(token, $"/api/v1/admin/messages/{a.Message}/read", session: sessionId, method: HttpMethod.Put)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(token, "/api/v1/admin/support-sessions", session: sessionId)).StatusCode);
@@ -73,7 +78,7 @@ public class SupportSessionApiTests(ApiFixture api)
             var colleague = await CreateUserAsync(db, PlatformRoles.Security);
             try
             {
-                Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(TestData.AccessToken(colleague), "/api/v1/admin/cars", session: sessionId)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(TestData.MfaToken(colleague), "/api/v1/admin/cars", session: sessionId)).StatusCode);
             }
             finally
             {
@@ -90,18 +95,18 @@ public class SupportSessionApiTests(ApiFixture api)
             Assert.Equal("GET /api/v1/admin/cars", $"{requests[0].Method} {requests[0].Path}");
 
             // The company's owner sees who opened it, why, and how many requests it made; the other company does not.
-            var listed = (await JsonAsync(await AdminAsync(TestData.AccessToken(a.Owner), "/api/v1/admin/support-sessions", tenant: a.Tenant)))
+            var listed = (await JsonAsync(await AdminAsync(TestData.MfaToken(a.Owner), "/api/v1/admin/support-sessions", tenant: a.Tenant)))
                 .GetProperty("support_sessions").EnumerateArray().Single();
             Assert.Equal(sessionId, listed.GetProperty("id").GetString());
             Assert.Equal("Customer cannot see their booking", listed.GetProperty("reason").GetString());
             Assert.Equal("SUP-7", listed.GetProperty("ticket_ref").GetString());
             Assert.StartsWith("support-", listed.GetProperty("actor_email").GetString(), StringComparison.Ordinal);
             Assert.Equal(4, listed.GetProperty("request_count").GetInt32());
-            Assert.Empty((await JsonAsync(await AdminAsync(TestData.AccessToken(second.Ids.Owner), "/api/v1/admin/support-sessions", tenant: second.Ids.Tenant)))
+            Assert.Empty((await JsonAsync(await AdminAsync(TestData.MfaToken(second.Ids.Owner), "/api/v1/admin/support-sessions", tenant: second.Ids.Tenant)))
                 .GetProperty("support_sessions").EnumerateArray());
 
             // The whole history can be paged through.
-            var paged = await JsonAsync(await AdminAsync(TestData.AccessToken(a.Owner), "/api/v1/admin/support-sessions?page=2&limit=1", tenant: a.Tenant));
+            var paged = await JsonAsync(await AdminAsync(TestData.MfaToken(a.Owner), "/api/v1/admin/support-sessions?page=2&limit=1", tenant: a.Tenant));
             Assert.Empty(paged.GetProperty("support_sessions").EnumerateArray());
             Assert.Equal(1, paged.GetProperty("pagination").GetProperty("total").GetInt32());
             Assert.Equal(1, paged.GetProperty("pagination").GetProperty("pages").GetInt32());
@@ -131,11 +136,11 @@ public class SupportSessionApiTests(ApiFixture api)
         try
         {
             var a = world.Ids;
-            var token = TestData.AccessToken(support);
+            var token = TestData.MfaToken(support);
 
             // Write mode needs platform.support.write: an SRE may only read.
-            Assert.Equal(HttpStatusCode.Forbidden, (await OpenAsync(TestData.AccessToken(sre), a.Tenant, new { reason = "Fix it", mode = "write" })).StatusCode);
-            Assert.Equal(HttpStatusCode.Created, (await OpenAsync(TestData.AccessToken(sre), a.Tenant, new { reason = "Look only" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await OpenAsync(TestData.MfaToken(sre), a.Tenant, new { reason = "Fix it", mode = "write" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await OpenAsync(TestData.MfaToken(sre), a.Tenant, new { reason = "Look only" })).StatusCode);
 
             var sessionId = (await JsonAsync(await OpenAsync(token, a.Tenant, new { reason = "Mark the message read", mode = "write" })))
                 .GetProperty("support_session").GetProperty("id").GetString()!;
@@ -152,7 +157,7 @@ public class SupportSessionApiTests(ApiFixture api)
             // A suspended company is closed to its sessions, and none open for it.
             await db.ExecuteAsync("UPDATE tenants SET status = 'suspended' WHERE id = @Tenant", new { a.Tenant });
             Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(token, "/api/v1/admin/cars", session: sessionId)).StatusCode);
-            Assert.Equal(HttpStatusCode.Conflict, (await OpenAsync(TestData.AccessToken(sre), a.Tenant, new { reason = "Again" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await OpenAsync(TestData.MfaToken(sre), a.Tenant, new { reason = "Again" })).StatusCode);
             await db.ExecuteAsync("UPDATE tenants SET status = 'active' WHERE id = @Tenant", new { a.Tenant });
             Assert.Equal(HttpStatusCode.OK, (await AdminAsync(token, "/api/v1/admin/cars", session: sessionId)).StatusCode);
 
@@ -185,12 +190,12 @@ public class SupportSessionApiTests(ApiFixture api)
         var sales = await CreateUserAsync(db, PlatformRoles.Sales);
         try
         {
-            var token = TestData.AccessToken(sales);
+            var token = TestData.MfaToken(sales);
             Assert.Equal(HttpStatusCode.Forbidden, (await OpenAsync(token, world.Ids.Tenant, new { reason = "Look" })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, "/api/v1/platform/support-sessions", token)).StatusCode);
 
             // A company's owner is not platform staff.
-            Assert.Equal(HttpStatusCode.Forbidden, (await OpenAsync(TestData.AccessToken(world.Ids.Owner), world.Ids.Tenant, new { reason = "Look" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await OpenAsync(TestData.MfaToken(world.Ids.Owner), world.Ids.Tenant, new { reason = "Look" })).StatusCode);
         }
         finally
         {

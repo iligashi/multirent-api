@@ -65,8 +65,11 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    route. `SupportSessionApiTests` checks that platform staff get 403 on tenant routes without a
    session, that a session opens only its company, that read mode refuses writes, and that
    ended, expired, foreign and revoked sessions get 403.
-7. **Next:** MFA for staff sign-in, which ADR 9 requires before any platform role besides the
-   owner is granted; then the platform audit viewer.
+7. **Two-factor sign-in:** done ([ADR 10](../adr/0010-staff-mfa.md)). Staff set up an
+   authenticator app at `/auth/staff/mfa`; sign-in then asks for a code
+   (`/auth/staff/login/mfa`). Every platform route and support session needs a two-factor
+   session. Production needs `MFA_ENCRYPTION_KEY`.
+8. **Next:** the platform audit viewer; then more platform roles, now that MFA is in place.
 
 ## Decisions
 
@@ -81,6 +84,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [7](../adr/0007-tenant-aware-keys.md) | `(tenant_id, id)` composite keys; expand → backfill → enforce → contract | ADR-0005 | accepted |
 | [8](../adr/0008-express-retirement.md) | Express retired, schema owned here | ADR-0012 | accepted |
 | [9](../adr/0009-platform-administration-and-support-access.md) | Platform roles, company lifecycle, audited support sessions; no super-admin bypass | ADR-0011 | accepted |
+| [10](../adr/0010-staff-mfa.md) | TOTP two-factor sign-in for staff, required for the platform | ADR-0011 | accepted |
 
 Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
 reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),

@@ -36,7 +36,7 @@ public class PlatformCompanyApiTests(ApiFixture api)
         try
         {
             await GrantAsync(db, platformUser, PlatformRoles.Owner);
-            var platform = TestData.AccessToken(platformUser);
+            var platform = TestData.MfaToken(platformUser);
 
             var created = await SendAsync(HttpMethod.Post, "/api/v1/platform/companies", platform,
                 new { name = "Matrix Rentals", slug, owner_email = ownerEmail.ToUpperInvariant(), currency = "chf", country = "ch" });
@@ -128,7 +128,7 @@ public class PlatformCompanyApiTests(ApiFixture api)
         try
         {
             await GrantAsync(db, platformUser, PlatformRoles.Owner);
-            var platform = TestData.AccessToken(platformUser);
+            var platform = TestData.MfaToken(platformUser);
 
             var created = await JsonAsync(await SendAsync(HttpMethod.Post, "/api/v1/platform/companies", platform,
                 new { name = "Second Rentals", slug, owner_email = existingEmail }));
@@ -152,7 +152,7 @@ public class PlatformCompanyApiTests(ApiFixture api)
                 JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
                 WHERE m.tenant_id = @tenantId AND m.user_id = @existing AND m.status = 'active'
                 """, new { tenantId, existing }));
-            Assert.Equal(HttpStatusCode.OK, (await AdminAsync(TestData.AccessToken(existing), tenantId)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await AdminAsync(TestData.MfaToken(existing), tenantId)).StatusCode);
 
             Assert.Equal(1, await db.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*) FROM platform_audit_events WHERE target_tenant_id = @tenantId AND action = 'tenant.invite_owner'", new { tenantId }));
@@ -173,7 +173,7 @@ public class PlatformCompanyApiTests(ApiFixture api)
         try
         {
             await GrantAsync(db, platformUser, PlatformRoles.Owner);
-            var platform = TestData.AccessToken(platformUser);
+            var platform = TestData.MfaToken(platformUser);
             var taken = await db.ExecuteScalarAsync<string>("SELECT slug FROM tenants WHERE id = @id", new { id = TestData.TenantId });
             var before = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenants");
 
@@ -208,21 +208,21 @@ public class PlatformCompanyApiTests(ApiFixture api)
             // 403 before the company is even looked up; 404 shows the permission was enough.
             foreach (var user in new[] { sales, support, auditor })
             {
-                Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/platform/companies", TestData.AccessToken(user))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/platform/companies", TestData.MfaToken(user))).StatusCode);
                 foreach (var action in new[] { "activate", "suspend", "reopen", "close" })
                 {
                     Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, $"/api/v1/platform/companies/{nobody}/{action}",
-                        TestData.AccessToken(user), new { reason = "Testing", confirm_slug = "x" })).StatusCode);
+                        TestData.MfaToken(user), new { reason = "Testing", confirm_slug = "x" })).StatusCode);
                 }
             }
 
-            Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(TestData.AccessToken(support), "admin")).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(TestData.AccessToken(auditor), "admin")).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(TestData.AccessToken(sales), "admin")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(TestData.MfaToken(support), "admin")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(TestData.MfaToken(auditor), "admin")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(TestData.MfaToken(sales), "admin")).StatusCode);
 
             var invite = $"/api/v1/platform/companies/{nobody}/owner-invitation";
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, invite, TestData.AccessToken(sales), new { email = "a@example.test" })).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Post, invite, TestData.AccessToken(support), new { email = "a@example.test" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, invite, TestData.MfaToken(sales), new { email = "a@example.test" })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Post, invite, TestData.MfaToken(support), new { email = "a@example.test" })).StatusCode);
         }
         finally
         {
@@ -244,7 +244,7 @@ public class PlatformCompanyApiTests(ApiFixture api)
 
         foreach (var (method, path) in routes)
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(method, path, TestData.AccessToken(TestData.OwnerId), new { reason = "x" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(method, path, TestData.MfaToken(TestData.OwnerId), new { reason = "x" })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(method, path, TestData.CustomerToken(TestData.CustomerId), new { reason = "x" })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(method, path, null, new { reason = "x" })).StatusCode);
         }

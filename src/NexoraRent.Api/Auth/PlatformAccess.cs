@@ -9,6 +9,8 @@ namespace NexoraRent.Api.Auth;
 /// <item>The access token is checked first: 401 with the <c>authenticate</c> messages.</item>
 /// <item><see cref="RequirePlatform"/> on the route group reads the user's platform roles from the
 /// database on every request. No role, or a customer token: 403 "Platform access required".</item>
+/// <item>The session must have begun with a second factor (docs/adr/0010-staff-mfa.md): 403
+/// <c>mfa_required</c>, checked after the role so it tells nothing to anyone else.</item>
 /// <item><see cref="RequirePlatformPermission"/> on an endpoint checks a named platform permission.</item>
 /// </list>
 /// A platform request runs in no tenant. Tenant memberships count for nothing here, and platform
@@ -19,6 +21,9 @@ internal static class PlatformAccess
     private const string ContextItem = "nexora.platform_context";
 
     private static readonly IResult PlatformRequired = ErrorHandling.Error(StatusCodes.Status403Forbidden, "Platform access required");
+
+    /// <summary>A platform user whose session did not begin with a second factor (ADR 10).</summary>
+    internal static readonly IResult MfaRequired = ErrorHandling.Error(StatusCodes.Status403Forbidden, "Two-factor sign-in required", "mfa_required");
 
     /// <summary>A platform route group: the user holds a platform role, and <paramref name="permission"/> when one is given.</summary>
     public static RouteGroupBuilder RequirePlatform(this RouteGroupBuilder group, string? permission = null)
@@ -60,6 +65,11 @@ internal static class PlatformAccess
             if (platform.Permissions.Count == 0 || (permission is not null && !platform.Has(permission)))
             {
                 return PlatformRequired;
+            }
+
+            if (!http.SignedInWithMfa())
+            {
+                return MfaRequired;
             }
 
             http.Items[ContextItem] = platform;

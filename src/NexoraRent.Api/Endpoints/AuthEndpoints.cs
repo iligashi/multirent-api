@@ -35,6 +35,7 @@ internal static class AuthEndpoints
 
         // Under /auth so the refresh cookie (path /api/v1/auth) reaches them.
         auth.MapPost("/staff/login", StaffLoginAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("StaffLogin");
+        auth.MapStaffMfaEndpoints();
         auth.MapPost("/staff/refresh", RefreshStaffAsync).AddEndpointFilter<TrustedOriginFilter>().WithName("RefreshStaffSession");
         auth.MapPost("/staff/logout", (HttpContext context, RefreshCookie cookie, IRefreshSessionRepository sessions, CancellationToken cancellationToken) =>
                 LogoutAsync(context, cookie, sessions, SubjectType.Staff, cancellationToken))
@@ -106,7 +107,7 @@ internal static class AuthEndpoints
 
     private static async Task<IResult> StaffLoginAsync(
         HttpContext context, IUserRepository users, IMembershipRepository memberships, IPlatformStaffRepository platform,
-        IPasswordHasher passwords, SignIn signIn, CancellationToken cancellationToken)
+        IPasswordHasher passwords, StaffSignIn signIn, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -131,7 +132,16 @@ internal static class AuthEndpoints
             credentials = null;
         }
 
-        return await VerifyAsync(context, input, credentials, passwords, signIn, cancellationToken);
+        if (credentials is null)
+        {
+            passwords.VerifyNothing(input.Password);
+            return InvalidCredentials();
+        }
+
+        // With two-factor sign-in on, the right password only opens the second step (ADR 10).
+        return passwords.Verify(input.Password, credentials.PasswordHash)
+            ? await signIn.StartAsync(context, credentials.User, cancellationToken)
+            : InvalidCredentials();
     }
 
     private static async Task<IResult> StaffAccessAsync(
@@ -241,7 +251,8 @@ internal static class AuthEndpoints
             return ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Refresh token has expired or been revoked");
         }
 
-        var next = tokens.CreateRefreshToken(user);
+        // A two-factor session stays one; the claim is signed, so it cannot be added here.
+        var next = tokens.CreateRefreshToken(user, claims.Mfa);
         if (!await sessions.RotateAsync(claims.SessionId, AuthTokens.Hash(token), next.Session, cancellationToken))
         {
             cookie.Clear(context.Response, type);
@@ -249,7 +260,7 @@ internal static class AuthEndpoints
         }
 
         cookie.Write(context.Response, next.Token, type);
-        return Results.Ok(new SignedIn(user, tokens.CreateAccessToken(user)));
+        return Results.Ok(new SignedIn(user, tokens.CreateAccessToken(user, claims.Mfa)));
     }
 
     private static async Task<IResult> LogoutAsync(
@@ -317,11 +328,15 @@ internal sealed record SignedIn(User User, [property: JsonPropertyName("accessTo
 /// <summary>Starts a session after sign-up or sign-in: a stored refresh session, its cookie, and an access token.</summary>
 internal sealed class SignIn(AuthTokens tokens, RefreshCookie cookie, IRefreshSessionRepository sessions)
 {
-    public async Task<IResult> StartAsync(HttpContext context, User user, int statusCode, CancellationToken cancellationToken)
+    public async Task<IResult> StartAsync(HttpContext context, User user, int statusCode, CancellationToken cancellationToken, bool mfa = false) =>
+        Results.Json(new SignedIn(user, await IssueAsync(context, user, mfa, cancellationToken)), statusCode: statusCode);
+
+    /// <summary>Stores the refresh session, writes its cookie and returns the access token.</summary>
+    public async Task<string> IssueAsync(HttpContext context, User user, bool mfa, CancellationToken cancellationToken)
     {
-        var refresh = tokens.CreateRefreshToken(user);
+        var refresh = tokens.CreateRefreshToken(user, mfa);
         await sessions.CreateAsync(refresh.Session, cancellationToken);
         cookie.Write(context.Response, refresh.Token, user.Subject);
-        return Results.Json(new SignedIn(user, tokens.CreateAccessToken(user)), statusCode: statusCode);
+        return tokens.CreateAccessToken(user, mfa);
     }
 }

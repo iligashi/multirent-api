@@ -12,6 +12,7 @@ namespace NexoraRent.Api.Auth;
 internal static class JwtSetup
 {
     private const string UserItemKey = "nexora.user";
+    private const string MfaItemKey = "nexora.mfa";
 
     public static IServiceCollection AddJwtAuthentication(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
@@ -49,6 +50,9 @@ internal static class JwtSetup
 
     /// <summary>The signed-in user, loaded once per request after the token is validated.</summary>
     public static User? CurrentUser(this HttpContext context) => context.Items[UserItemKey] as User;
+
+    /// <summary>Whether the access token is from a session started with a second factor (ADR 10).</summary>
+    public static bool SignedInWithMfa(this HttpContext context) => context.Items[MfaItemKey] is true;
 
     /// <summary>
     /// Express only accepts <c>Bearer &lt;token&gt;</c> with that exact casing and takes the
@@ -91,6 +95,7 @@ internal static class JwtSetup
         }
 
         context.HttpContext.Items[UserItemKey] = user;
+        context.HttpContext.Items[MfaItemKey] = principal!.FindAll(AuthTokens.MethodsClaim).Any(claim => claim.Value == AuthTokens.MfaMethod);
     }
 
     /// <summary>Returns the same 401 messages as the Express <c>authenticate</c> middleware.</summary>
