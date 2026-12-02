@@ -247,6 +247,14 @@ internal static class CrossTenantMatrix
         ["PUT /api/v1/admin/settings"] = "Saves the caller's tenant's settings; the body names no row.",
         ["POST /api/v1/upload"] = "Stores a file; no tenant rows.",
         ["GET /api/v1/platform/me"] = "Reads the caller's own platform roles; no tenant data. Who may call it: PlatformAccessApiTests.",
+        ["GET /api/v1/platform/companies"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/owner-invitation"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/activate"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/suspend"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/reopen"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/close"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/auth/staff/invitations/accept"] = "Joins the tenant of the invitation whose token is in the body; the token is the proof. PlatformCompanyApiTests.",
     };
 
     public static readonly IReadOnlyList<Probe> Probes =

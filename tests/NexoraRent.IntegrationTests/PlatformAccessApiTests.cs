@@ -14,6 +14,7 @@ namespace NexoraRent.IntegrationTests;
 /// platform roles open <c>/api/v1/platform/*</c> and nothing else, tenant roles open nothing there,
 /// and only the command grants the first owner.
 /// </summary>
+[Collection(PlatformOwnerTests.Name)]
 public class PlatformAccessApiTests(ApiFixture api)
 {
     private const string Password = "correct horse battery staple";
@@ -104,7 +105,7 @@ public class PlatformAccessApiTests(ApiFixture api)
     [Fact]
     public async Task The_command_grants_only_the_first_owner_once_and_records_it()
     {
-        // The tests that grant platform_owner are all in this class, which xunit runs one test at a time.
+        // Every test class that grants platform_owner is in one collection, which xunit runs one test at a time.
         await using var db = await api.OpenDatabaseAsync();
         var (userId, email) = await CreateUserAsync(db);
         var (secondId, secondEmail) = await CreateUserAsync(db);
