@@ -1,6 +1,6 @@
 # Migration plan: Express → ASP.NET Core
 
-The Next.js frontend in [nexorarent](https://github.com/iligashi/nexorarent) talks to
+The Next.js frontend in [multirent](https://github.com/iligashi/multirent) talks to
 one base URL (`NEXT_PUBLIC_API_URL`). Routes moved to this API one group at a time,
 while both backends shared the same MySQL database.
 

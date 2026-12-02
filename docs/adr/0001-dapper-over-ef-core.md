@@ -4,7 +4,7 @@
 
 ## Context
 
-This API replaces the Express API of [nexorarent](https://github.com/iligashi/nexorarent)
+This API replaces the Express API of [multirent](https://github.com/iligashi/multirent)
 route by route. During the migration both services read and write the **same MySQL
 database**, and the schema is owned by the SQL migrations in the Express repository.
 
