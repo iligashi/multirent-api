@@ -1,6 +1,6 @@
-# NexoraRent SaaS
+# MultiRent SaaS
 
-NexoraRent is becoming a multi-tenant SaaS: many rental companies, each with its own brands,
+MultiRent (formerly NexoraRent) is becoming a multi-tenant SaaS: many rental companies, each with its own brands,
 storefronts, fleet, staff and customers, isolated from each other. The full target design is
 the *NexoraRent SaaS Architecture Blueprint* (v1.0, 27 November 2026, kept by the owner); this
 folder holds the decisions we take from it and where the work stands.
@@ -10,8 +10,8 @@ folder holds the decisions we take from it and where the work stands.
 | Phase | What | Status |
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
-| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); next: platform administration |
-| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | |
+| 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); platform administration: companies, audit, support sessions, staff MFA, audit viewer, platform staff roles; next: the security review |
+| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | not started; business questions answered (see below) |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
@@ -107,22 +107,44 @@ See also the [data ownership map](data-ownership.md).
 
 ## Business decisions
 
-Answered by the owner (December 2026):
+Answered by the owner (December 2026; pricing per brand, customer accounts, market and
+document defaults on 2 December 2026):
 
 - **Tenant:** a rental company that can run several brands and legal entities (ADR 3).
 - **Customers:** a separate account per rental company; guest booking stays (ADR 4).
 - **Storefronts:** `{brand}.nexorarent.com` subdomains first; custom domains later (ADR 5).
 - **Fleet:** shared across a company's branches; one-way rentals allowed (ADR 3).
+- **Pricing per brand:** brands of one tenant may price the same car differently, so prices
+  belong to a brand, not only to the car.
+- **Customer accounts:** one account per rental company (tenant), shared by all its brands
+  (confirms ADR 4).
+- **Market:** Kosovo only for now: currency EUR, time zone `Europe/Belgrade`, storefront
+  languages Albanian and English. Other countries and currencies are out of scope until asked.
+
+### Rental documents and driver checks: defaults for Kosovo
+
+The owner asked for sensible defaults now, to be revisited before a company needs something
+else. They follow the Kosovo Law on Personal Data Protection (No. 06/L-082, GDPR-aligned):
+collect only what the rental needs, limit who sees it, delete it when it is no longer needed.
+
+| Topic | Default |
+|---|---|
+| Documents per driver | Driving licence (number, issuing country, expiry, category B) and an identity document: Kosovo ID card or passport (type, number, expiry) |
+| Checks at pick-up | Driver at least 21; licence held at least 2 years; licence and identity document valid until the return date; every additional driver checked the same way |
+| Who may see them | Staff of the renting company with a new `customers.documents.read` permission (owner and administrator roles by default); other companies and platform staff never. Support sessions only in `write` mode and audited: read-mode sessions get every `.read` permission of the administrator role (ADR 9), so Phase 2 must exclude `customers.documents.read` from `SupportSessions.PermissionsFor(Read)` and test it |
+| What is stored | The document fields above, the check result and who checked; scans or photos only if the company turns that on, in private storage with signed, short-lived links |
+| Retention | Scans and photos deleted 90 days after the rental closes; document fields kept with the rental for 1 year, then removed; longer only while a damage, fine or legal case on that rental is open |
+| Audit | Every view and change of driver documents writes `admin_audit_log` |
+
+Each company may later tighten these (higher minimum age, longer licence history); none may
+loosen the access and retention rules.
 
 Still open; asked before the phase that needs them (blueprint §19):
 
 | Question | Needed by |
 |---|---|
-| Can brands of one tenant price the same car differently? Is a customer account per tenant or per brand? | Phase 2 |
-| Target countries and currencies (Q4) | Phase 2 |
-| Rental documents and driver checks per country (Q5); who may see driver IDs and for how long (Q10) | Phase 2–3 |
 | Payment providers and who owns merchant accounts (Q6) | Phase 4 |
-| NexoraRent pricing: subscription, usage, transaction fee (Q7) | Phase 4 |
+| MultiRent pricing: subscription, usage, transaction fee (Q7) | Phase 4 |
 | What happens to confirmed rentals when a tenant is overdue or suspended (Q8) | Phase 4 |
 | Tenant data export and its approval (Q9) | Phase 3 |
 | RPO/RTO, support hours, uptime commitment (Q12) | Phase 6 |
