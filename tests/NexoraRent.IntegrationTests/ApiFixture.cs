@@ -132,7 +132,8 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("STOREFRONT_EDGE_KEY", StorefrontEdgeKey);
             builder.UseSetting("CLIENT_URL", ClientOrigin);
             builder.UseSetting("MFA_ENCRYPTION_KEY", MfaKey);
-            // All test clients share one rate-limit partition, so lift the 20-per-15-minutes booking limit.
+            // All test clients share one rate-limit partition (one IP), so lift the global and per-route limits.
+            builder.UseSetting("RateLimits:GlobalPerWindow", "100000");
             builder.UseSetting("RateLimits:ReservationsPerWindow", "100000");
             builder.UseSetting("RateLimits:AuthPerWindow", "100000");
             builder.UseSetting("RateLimits:ContactPerWindow", "100000");

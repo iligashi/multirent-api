@@ -20,11 +20,13 @@ internal static class RateLimiting
     public const string UploadsPolicy = "uploads";
 
     /// <summary>
-    /// Same global budget as Express: 1000 requests per client IP every 15 minutes.
+    /// Same global budget as Express: 1000 requests per client IP every 15 minutes
+    /// (<c>RateLimits:GlobalPerWindow</c>).
     /// Process-local for now; a shared store is needed once there is more than one instance.
     /// </summary>
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
+        var globalLimit = configuration.GetValue("RateLimits:GlobalPerWindow", 1000);
         var reservationsLimit = configuration.GetValue("RateLimits:ReservationsPerWindow", 20);
         var authLimit = configuration.GetValue("RateLimits:AuthPerWindow", 20);
         var contactLimit = configuration.GetValue("RateLimits:ContactPerWindow", 5);
@@ -42,7 +44,7 @@ internal static class RateLimiting
                     context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 1000,
+                        PermitLimit = globalLimit,
                         Window = TimeSpan.FromMinutes(15),
                         QueueLimit = 0,
                     }));
