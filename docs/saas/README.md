@@ -125,7 +125,7 @@ collect only what the rental needs, limit who sees it, delete it when it is no l
 |---|---|
 | Documents per driver | Driving licence (number, issuing country, expiry, category B) and an identity document: Kosovo ID card or passport (type, number, expiry) |
 | Checks at pick-up | Driver at least 21; licence held at least 2 years; licence and identity document valid until the return date; every additional driver checked the same way |
-| Who may see them | Staff of the renting company with a new `customers.documents.read` permission (owner and administrator roles by default); other companies and platform staff never, support sessions only in `write` mode and audited |
+| Who may see them | Staff of the renting company with a new `customers.documents.read` permission (owner and administrator roles by default); other companies and platform staff never. Support sessions only in `write` mode and audited: read-mode sessions get every `.read` permission of the administrator role (ADR 9), so Phase 2 must exclude `customers.documents.read` from `SupportSessions.PermissionsFor(Read)` and test it |
 | What is stored | The document fields above, the check result and who checked; scans or photos only if the company turns that on, in private storage with signed, short-lived links |
 | Retention | Scans and photos deleted 90 days after the rental closes; document fields kept with the rental for 1 year, then removed; longer only while a damage, fine or legal case on that rental is open |
 | Audit | Every view and change of driver documents writes `admin_audit_log` |
