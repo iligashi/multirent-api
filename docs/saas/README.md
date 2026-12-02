@@ -69,7 +69,12 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    authenticator app at `/auth/staff/mfa`; sign-in then asks for a code
    (`/auth/staff/login/mfa`). Every platform route and support session needs a two-factor
    session. Production needs `MFA_ENCRYPTION_KEY`.
-8. **Next:** the platform audit viewer; then more platform roles, now that MFA is in place.
+8. **Audit viewer:** done. `GET /platform/audit` (`platform.audit.read`, two-factor session)
+   lists `platform_audit_events` newest first, paged, filtered by company, person, action,
+   support session and UTC day. Requests made inside support sessions are left out unless asked
+   for (`requests=include|only`) or one session is named. `GET /platform/audit/filters` lists the
+   actions and people in the log.
+9. **Next:** granting platform roles from the platform area, now that MFA is in place.
 
 ## Decisions
 

@@ -263,6 +263,8 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/platform/companies/{id}/close"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
         ["POST /api/v1/platform/companies/{id}/support-sessions"] = "Platform route: opens a session for the company in its path, by design (ADR 9). Who may call it: SupportSessionApiTests.",
         ["GET /api/v1/platform/support-sessions"] = "Lists only the caller's own open sessions. SupportSessionApiTests.",
+        ["GET /api/v1/platform/audit"] = "Platform route: the audit log of every company, by design (ADR 9), for platform.audit.read only. PlatformAuditApiTests.",
+        ["GET /api/v1/platform/audit/filters"] = "Platform route: the actions and people in the audit log, for platform.audit.read only. PlatformAuditApiTests.",
         ["POST /api/v1/platform/support-sessions/{id}/end"] = "Ends only the caller's own session. SupportSessionApiTests.",
         ["POST /api/v1/auth/staff/invitations/accept"] = "Joins the tenant of the invitation whose token is in the body; the token is the proof. PlatformCompanyApiTests.",
     };

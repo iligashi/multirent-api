@@ -49,7 +49,39 @@ internal static class PlatformEndpoints
             .RequirePlatformPermission(PlatformPermissions.SupportRead)
             .WithName("PlatformEndSupportSession");
 
+        // The audit log (ADR 9): every platform action, and every request made in a support session.
+        var audit = platform.MapGroup("/audit");
+        audit.MapGet("/", ListAuditAsync).RequirePlatformPermission(PlatformPermissions.AuditRead).WithName("PlatformListAudit");
+        audit.MapGet("/filters", async (IPlatformAuditRepository repository, CancellationToken cancellationToken) =>
+                Results.Ok(await repository.FiltersAsync(cancellationToken)))
+            .RequirePlatformPermission(PlatformPermissions.AuditRead)
+            .WithName("PlatformAuditFilters");
+
         return api;
+    }
+
+    private static async Task<IResult> ListAuditAsync(
+        string? tenant_id, string? actor_user_id, string? action, string? support_session_id, string? from, string? to,
+        string? requests, string? page, string? limit, IPlatformAuditRepository repository, CancellationToken cancellationToken)
+    {
+        var (query, issues) = AuditQuery.FromRaw(tenant_id, actor_user_id, action, support_session_id, from, to, requests, page, limit);
+        if (query is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        var (events, total) = await repository.ListAsync(query, cancellationToken);
+        return Results.Ok(new
+        {
+            events,
+            pagination = new
+            {
+                page = query.Paging.Page,
+                limit = query.Paging.Limit,
+                total,
+                pages = (int)Math.Ceiling(total / (double)query.Paging.Limit),
+            },
+        });
     }
 
     private static async Task<IResult> OpenSupportSessionAsync(
