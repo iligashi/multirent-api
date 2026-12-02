@@ -17,6 +17,8 @@ internal static class AdminCarEndpoints
     {
         var cars = api.MapGroup("/admin/cars").WithTags("Admin: cars").RequireStaff(Permissions.FleetRead);
 
+        // The store's list, in the company of X-Tenant-Id instead of the storefront host.
+        cars.MapGet("/", CarEndpoints.ListCars).WithName("AdminListCars");
         cars.MapGet("/{id}", GetAsync).WithName("AdminGetCar");
         cars.MapPost("/", CreateAsync).RequirePermission(Permissions.FleetManage).WithName("AdminCreateCar");
         cars.MapPut("/{id}", UpdateAsync).RequirePermission(Permissions.FleetManage).WithName("AdminUpdateCar");

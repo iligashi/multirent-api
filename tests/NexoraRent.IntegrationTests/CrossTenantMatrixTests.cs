@@ -296,6 +296,9 @@ internal static class CrossTenantMatrix
 
         // Admin: reviews.
         Read("GET /api/v1/admin/reviews", Actor.Staff),
+        Read("GET /api/v1/admin/cars", Actor.Staff),
+        Read("GET /api/v1/admin/locations", Actor.Staff),
+        Read("GET /api/v1/admin/extras", Actor.Staff),
         Hide("PUT /api/v1/admin/reviews/{id}/approve", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/approve"),
         Hide("PUT /api/v1/admin/reviews/{id}/reject", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/reject"),
         Hide("PUT /api/v1/admin/reviews/{id}/reply", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/reply", (o, f) => Json("""{"admin_reply":"Matrix"}""")),
