@@ -46,7 +46,7 @@ public class StaffMfaApiTests(ApiFixture api)
 
             var step = Totp.StepAt(DateTimeOffset.UtcNow);
             var wrong = Totp.Code(secret, step - 5);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/mfa/enable", token, new { code = wrong })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/mfa/enable", token, new { code = wrong })).StatusCode);
 
             var enabled = await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/mfa/enable", token, new { code = Totp.Code(secret, step) });
             Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
@@ -98,7 +98,7 @@ public class StaffMfaApiTests(ApiFixture api)
 
             // Turning it off needs the password and a second factor.
             var mfaSession = (await JsonAsync(byRecovery)).GetProperty("accessToken").GetString()!;
-            Assert.Equal(HttpStatusCode.Unauthorized,
+            Assert.Equal(HttpStatusCode.BadRequest,
                 (await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/mfa/disable", mfaSession, new { password = "wrong", recovery_code = recovery[1] })).StatusCode);
             Assert.Equal(9, (await JsonAsync(await SendAsync(HttpMethod.Get, "/api/v1/auth/staff/mfa", mfaSession))).GetProperty("recovery_codes_left").GetInt32());
             Assert.Equal(HttpStatusCode.NoContent,

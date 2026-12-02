@@ -30,7 +30,10 @@ internal static class StaffMfaEndpoints
     internal static readonly IResult Unavailable =
         ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, "Two-factor sign-in is not available on this server");
 
+    // 401 at sign-in. On the signed-in routes a wrong code or password is 400: a 401 there means the
+    // session expired, and the admin app would renew it and send the code again.
     private static readonly IResult InvalidCode = ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Invalid code");
+    private static readonly IResult WrongCode = ErrorHandling.Error(StatusCodes.Status400BadRequest, "Invalid code", "invalid_code");
 
     private static async Task<IResult> LoginAsync(
         HttpContext context, IStaffMfaRepository repository, IUserRepository users, MfaProtection protection,
@@ -151,7 +154,7 @@ internal static class StaffMfaEndpoints
         var secret = protection.Box.Open(user.Id, settings.SealedSecret);
         if (secret is null || Totp.Match(secret, code, time.GetUtcNow()) is not { } step)
         {
-            return InvalidCode;
+            return WrongCode;
         }
 
         var codes = RecoveryCodes.Generate();
@@ -199,7 +202,7 @@ internal static class StaffMfaEndpoints
 
         if (!await ProveAsync(repository, protection.Box, user.Id, settings, new MfaProof(code, null), time, cancellationToken))
         {
-            return InvalidCode;
+            return WrongCode;
         }
 
         var codes = RecoveryCodes.Generate();
@@ -243,12 +246,12 @@ internal static class StaffMfaEndpoints
         var credentials = await users.GetCredentialsByEmailAsync(user.Email, cancellationToken);
         if (credentials is null || credentials.User.Id != user.Id || !passwords.Verify(input.Password, credentials.PasswordHash))
         {
-            return ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Wrong password");
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, "Wrong password", "wrong_password");
         }
 
         if (!await ProveAsync(repository, protection.Box, user.Id, settings, input.Proof, time, cancellationToken))
         {
-            return InvalidCode;
+            return WrongCode;
         }
 
         await repository.DisableAsync(new MfaActor(user.Id, context.TraceIdentifier), cancellationToken);
