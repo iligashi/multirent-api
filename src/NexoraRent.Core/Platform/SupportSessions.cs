@@ -105,8 +105,8 @@ public interface ISupportSessionRepository
     /// <summary>Sets the response status of a recorded request.</summary>
     Task SetRequestStatusAsync(long eventId, int statusCode, CancellationToken cancellationToken);
 
-    /// <summary>Every session on a company, newest first, for its owner.</summary>
-    Task<IReadOnlyList<CompanySupportSession>> ListForCompanyAsync(string tenantId, int limit, CancellationToken cancellationToken);
+    /// <summary>One page of the sessions on a company, newest first, for its owner, with the total.</summary>
+    Task<(IReadOnlyList<CompanySupportSession> Sessions, int Total)> ListForCompanyAsync(string tenantId, Paging paging, CancellationToken cancellationToken);
 }
 
 /// <summary>Reads the body of a request to open a session.</summary>

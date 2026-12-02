@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Dapper;
+using NexoraRent.Core;
 using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 using NexoraRent.Infrastructure.Data;
@@ -131,9 +132,13 @@ public sealed class SupportSessionRepository(MySqlConnectionFactory connections)
             new { eventId, statusCode }, cancellationToken: cancellationToken));
     }
 
-    public async Task<IReadOnlyList<CompanySupportSession>> ListForCompanyAsync(string tenantId, int limit, CancellationToken cancellationToken)
+    public async Task<(IReadOnlyList<CompanySupportSession> Sessions, int Total)> ListForCompanyAsync(
+        string tenantId, Paging paging, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(paging);
         await using var connection = await connections.OpenAsync(cancellationToken);
+        var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM platform_support_sessions WHERE tenant_id = @tenantId", new { tenantId }, cancellationToken: cancellationToken));
         var rows = await connection.QueryAsync<CompanySessionRow>(new CommandDefinition("""
             SELECT s.id, u.email AS actor_email, TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS actor_name,
                    s.mode, s.reason, s.ticket_ref, s.started_at, s.expires_at, s.ended_at,
@@ -142,13 +147,14 @@ public sealed class SupportSessionRepository(MySqlConnectionFactory connections)
             FROM platform_support_sessions s
             LEFT JOIN users u ON u.id = s.actor_user_id
             WHERE s.tenant_id = @tenantId
-            ORDER BY s.started_at DESC
-            LIMIT @limit
-            """, new { tenantId, limit }, cancellationToken: cancellationToken));
-        return rows.Select(row => new CompanySupportSession(
+            ORDER BY s.started_at DESC, s.id
+            LIMIT @Limit OFFSET @Offset
+            """, new { tenantId, paging.Limit, paging.Offset }, cancellationToken: cancellationToken));
+        var sessions = rows.Select(row => new CompanySupportSession(
                 row.Id, row.ActorEmail, string.IsNullOrEmpty(row.ActorName) ? null : row.ActorName, row.Mode, row.Reason, row.TicketRef,
                 Utc(row.StartedAt), Utc(row.ExpiresAt), row.EndedAt is { } ended ? Utc(ended) : null, (int)row.RequestCount))
             .ToList();
+        return (sessions, total);
     }
 
     private static async Task AuditAsync(

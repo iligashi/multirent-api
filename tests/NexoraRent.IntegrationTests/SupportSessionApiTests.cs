@@ -100,6 +100,12 @@ public class SupportSessionApiTests(ApiFixture api)
             Assert.Empty((await JsonAsync(await AdminAsync(TestData.AccessToken(second.Ids.Owner), "/api/v1/admin/support-sessions", tenant: second.Ids.Tenant)))
                 .GetProperty("support_sessions").EnumerateArray());
 
+            // The whole history can be paged through.
+            var paged = await JsonAsync(await AdminAsync(TestData.AccessToken(a.Owner), "/api/v1/admin/support-sessions?page=2&limit=1", tenant: a.Tenant));
+            Assert.Empty(paged.GetProperty("support_sessions").EnumerateArray());
+            Assert.Equal(1, paged.GetProperty("pagination").GetProperty("total").GetInt32());
+            Assert.Equal(1, paged.GetProperty("pagination").GetProperty("pages").GetInt32());
+
             // Ending it closes it at once; it cannot be ended twice.
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, $"/api/v1/platform/support-sessions/{sessionId}/end", token)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Post, $"/api/v1/platform/support-sessions/{sessionId}/end", token)).StatusCode);
