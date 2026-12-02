@@ -35,7 +35,12 @@ public class PlatformAccessApiTests(ApiFixture api)
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
             var token = JsonDocument.Parse(await login.Content.ReadAsStringAsync(Cancel)).RootElement.GetProperty("accessToken").GetString()!;
 
-            var me = await GetAsync("/api/v1/platform/me", token);
+            // A password alone is not enough for the platform (ADR 10), whatever the role.
+            var passwordOnly = await GetAsync("/api/v1/platform/me", token);
+            Assert.Equal(HttpStatusCode.Forbidden, passwordOnly.StatusCode);
+            Assert.Equal("Two-factor sign-in required", await ErrorAsync(passwordOnly));
+
+            var me = await GetAsync("/api/v1/platform/me", TestData.MfaToken(userId));
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
             var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(Cancel)).RootElement;
             Assert.Equal([PlatformRoles.Owner], body.GetProperty("roles").EnumerateArray().Select(role => role.GetString()));
@@ -56,7 +61,7 @@ public class PlatformAccessApiTests(ApiFixture api)
     public async Task Without_a_platform_role_the_platform_is_closed()
     {
         // The company's owner: every tenant permission, no platform role.
-        var owner = await GetAsync("/api/v1/platform/me", TestData.AccessToken(TestData.OwnerId));
+        var owner = await GetAsync("/api/v1/platform/me", TestData.MfaToken(TestData.OwnerId));
         Assert.Equal(HttpStatusCode.Forbidden, owner.StatusCode);
         Assert.Equal("Platform access required", await ErrorAsync(owner));
 
@@ -72,13 +77,13 @@ public class PlatformAccessApiTests(ApiFixture api)
         try
         {
             await GrantAsync(db, userId, PlatformRoles.Auditor);
-            Assert.Equal(HttpStatusCode.OK, (await GetAsync("/api/v1/platform/me", TestData.AccessToken(userId))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await GetAsync("/api/v1/platform/me", TestData.MfaToken(userId))).StatusCode);
 
             await db.ExecuteAsync("DELETE FROM platform_staff_assignments WHERE user_id = @userId", new { userId });
-            Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/api/v1/platform/me", TestData.AccessToken(userId))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/api/v1/platform/me", TestData.MfaToken(userId))).StatusCode);
 
             await GrantAsync(db, userId, "superuser");
-            Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/api/v1/platform/me", TestData.AccessToken(userId))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/api/v1/platform/me", TestData.MfaToken(userId))).StatusCode);
         }
         finally
         {
@@ -130,7 +135,7 @@ public class PlatformAccessApiTests(ApiFixture api)
                 "SELECT action, actor_user_id, reason FROM platform_audit_events WHERE target_id = @userId", new { userId })).ToList();
             Assert.Equal([(PlatformOwnerBootstrap.AuditAction, (string?)null, "grant-platform-owner command")], audit);
 
-            Assert.Equal(HttpStatusCode.OK, (await GetAsync("/api/v1/platform/me", TestData.AccessToken(userId))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await GetAsync("/api/v1/platform/me", TestData.MfaToken(userId))).StatusCode);
         }
         finally
         {

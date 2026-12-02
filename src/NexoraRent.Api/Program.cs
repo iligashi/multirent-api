@@ -40,6 +40,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddInfrastructure();
 builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddScoped<SignIn>();
+builder.Services.AddScoped<StaffSignIn>();
+builder.Services.AddSingleton(MfaProtection.Load(builder.Configuration));
 builder.Services.AddSingleton(StorefrontEdge.Load(builder.Configuration));
 builder.Services.AddClientCors(builder.Configuration, builder.Environment);
 builder.Services.AddApiRateLimiting(builder.Configuration);

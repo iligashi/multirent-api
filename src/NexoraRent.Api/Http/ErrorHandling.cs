@@ -31,11 +31,14 @@ internal static class ErrorHandling
     /// </summary>
     public static IResult Error(int statusCode, string message) => new ErrorResult(statusCode, message);
 
+    /// <summary>An error with a machine-readable <c>code</c> the client acts on, such as <c>mfa_required</c>.</summary>
+    public static IResult Error(int statusCode, string message, string code) => new ErrorResult(statusCode, message, code: code);
+
     /// <summary>The 400 body of the Express <c>validate</c> middleware: <c>{ error, errors: [{ field, message }] }</c>.</summary>
     public static IResult ValidationFailed(IReadOnlyList<ValidationIssue> issues) =>
         new ErrorResult(StatusCodes.Status400BadRequest, "Validation failed", issues);
 
-    private sealed class ErrorResult(int statusCode, string message, IReadOnlyList<ValidationIssue>? issues = null) : IResult
+    private sealed class ErrorResult(int statusCode, string message, IReadOnlyList<ValidationIssue>? issues = null, string? code = null) : IResult
     {
         public Task ExecuteAsync(HttpContext httpContext)
         {
@@ -50,6 +53,11 @@ internal static class ErrorHandling
             if (issues is not null)
             {
                 body["errors"] = issues;
+            }
+
+            if (code is not null)
+            {
+                body["code"] = code;
             }
 
             return httpContext.Response.WriteAsJsonAsync<object>(body);

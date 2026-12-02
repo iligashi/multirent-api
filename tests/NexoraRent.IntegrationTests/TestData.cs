@@ -31,6 +31,10 @@ internal static class TestData
     public static string AccessToken(string userId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret) =>
         Token([new Claim("userId", userId), new Claim("typ", "staff")], lifetime, secret);
 
+    /// <summary>A staff access token of a session that began with a second factor (<c>amr: ["mfa"]</c>, ADR 10).</summary>
+    public static string MfaToken(string userId) =>
+        Token([new Claim("userId", userId), new Claim("typ", "staff"), new Claim("amr", "mfa")], null, ApiFixture.JwtSecret);
+
     /// <summary>A customer access token for an account of <paramref name="tenantId"/> (the seed's tenant by default).</summary>
     public static string CustomerToken(string customerId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret, string? tenantId = null) =>
         Token([new Claim("userId", customerId), new Claim("typ", "customer"), new Claim("tid", tenantId ?? TenantId)], lifetime, secret);

@@ -128,6 +128,12 @@ internal static class StaffAccess
                 return SessionClosed;
             }
 
+            // Platform access needs a two-factor session (ADR 10); not recorded, the request never ran.
+            if (!http.SignedInWithMfa())
+            {
+                return PlatformAccess.MfaRequired;
+            }
+
             var path = http.Request.Path.Add(http.Request.QueryString).ToString();
             var eventId = await sessions.RecordRequestAsync(session, userId, http.TraceIdentifier, http.Request.Method, path, http.RequestAborted);
             http.Response.OnCompleted(() => SetStatusAsync(http, sessions, eventId));

@@ -29,6 +29,9 @@ public sealed class ApiFixture : IAsyncLifetime
     public const string StorefrontEdgeKey = "integration-edge-key-that-is-long-enough-24680";
     public const string ClientOrigin = "http://localhost:3000";
 
+    /// <summary>Encrypts TOTP secrets in the API under test (32 bytes, base64).</summary>
+    public const string MfaKey = "bmV4b3JhcmVudC1pbnRlZ3JhdGlvbi1tZmEta2V5ISE=";
+
     /// <summary>Where the API under test writes uploaded images.</summary>
     public static readonly string UploadsDirectory = Path.Combine(Path.GetTempPath(), $"nexorarent-uploads-{Guid.NewGuid():N}");
 
@@ -128,6 +131,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("JWT_REFRESH_SECRET", JwtRefreshSecret);
             builder.UseSetting("STOREFRONT_EDGE_KEY", StorefrontEdgeKey);
             builder.UseSetting("CLIENT_URL", ClientOrigin);
+            builder.UseSetting("MFA_ENCRYPTION_KEY", MfaKey);
             // All test clients share one rate-limit partition, so lift the 20-per-15-minutes booking limit.
             builder.UseSetting("RateLimits:ReservationsPerWindow", "100000");
             builder.UseSetting("RateLimits:AuthPerWindow", "100000");
