@@ -255,6 +255,9 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/platform/companies/{id}/suspend"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
         ["POST /api/v1/platform/companies/{id}/reopen"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
         ["POST /api/v1/platform/companies/{id}/close"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9). Who may call it: PlatformCompanyApiTests.",
+        ["POST /api/v1/platform/companies/{id}/support-sessions"] = "Platform route: opens a session for the company in its path, by design (ADR 9). Who may call it: SupportSessionApiTests.",
+        ["GET /api/v1/platform/support-sessions"] = "Lists only the caller's own open sessions. SupportSessionApiTests.",
+        ["POST /api/v1/platform/support-sessions/{id}/end"] = "Ends only the caller's own session. SupportSessionApiTests.",
         ["POST /api/v1/auth/staff/invitations/accept"] = "Joins the tenant of the invitation whose token is in the body; the token is the proof. PlatformCompanyApiTests.",
     };
 
@@ -412,6 +415,7 @@ internal static class CrossTenantMatrix
         Read("GET /api/v1/admin/messages", Actor.Staff),
         Hide("PUT /api/v1/admin/messages/{id}/read", Actor.Staff, (o, f) => $"{V1}/admin/messages/{f.Message}/read"),
         Read("GET /api/v1/admin/settings", Actor.Staff),
+        Read("GET /api/v1/admin/support-sessions", Actor.Staff),
     ];
 
     /// <summary>A list or read of the caller's own data, at the route's own path.</summary>

@@ -35,6 +35,13 @@ public static class Permissions
     public const string BlogManage = "blog.manage";
     public const string StaffManage = "staff.manage";
 
+    /// <summary>
+    /// See the platform's support sessions on the company (ADR 9): who looked, why and when. Owners
+    /// and administrators only, never a support session itself; not a <c>.read</c> permission, so
+    /// roles that read the whole admin area do not get it.
+    /// </summary>
+    public const string SupportSessionsView = "support_sessions.view";
+
     /// <summary>Every permission, for checks that the role table only names real ones.</summary>
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -42,7 +49,7 @@ public static class Permissions
         FleetRead, FleetManage, MediaUpload, ReservationsRead, ReservationsManage, DeliveriesRead,
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
-        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage,
+        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, SupportSessionsView,
     };
 }
 
