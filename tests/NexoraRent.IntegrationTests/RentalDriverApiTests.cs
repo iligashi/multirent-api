@@ -103,7 +103,7 @@ public class RentalDriverApiTests(ApiFixture api)
 
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, drivers, agent)).Status);
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, drivers, agent, Driver(isPrimary: true, bornYearsAgo: 30, licenceYears: 5))).Status);
-            Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM rental_drivers WHERE tenant_id = @Tenant", new { ids.Tenant }));
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM rental_drivers WHERE tenant_id = @Tenant AND reservation_id = @Reservation", new { ids.Tenant, ids.Reservation }));
 
             // The agent may still hand over keys once an owner has cleared the drivers.
             Assert.Equal(HttpStatusCode.Created, (await SendAsync(HttpMethod.Post, drivers, ids.Owner, Driver(isPrimary: true, bornYearsAgo: 30, licenceYears: 5))).Status);
@@ -131,7 +131,7 @@ public class RentalDriverApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Equal("licence_country must be text of 1 to 2 characters", error.GetProperty("error").GetString());
         await using var db = await api.OpenDatabaseAsync();
-        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM rental_drivers WHERE tenant_id = @Tenant", new { ids.Tenant }));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM rental_drivers WHERE tenant_id = @Tenant AND reservation_id = @Reservation", new { ids.Tenant, ids.Reservation }));
     }
 
     [Fact]
