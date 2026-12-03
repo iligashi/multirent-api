@@ -16,9 +16,28 @@ public class MigrationTests
                 "007_tenancy_expand.sql", MigrationRunner.TenancyEnforceMigration, "009_customer_accounts_expand.sql", MigrationRunner.CustomerCutoverMigration,
                 MigrationRunner.CustomerContractMigration, "012_support_sessions.sql", "013_staff_mfa.sql", "014_brand_car_prices.sql",
                 "015_rental_drivers.sql",
+                "016_booking_concurrency.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));
+    }
+
+    [Fact]
+    public void Every_new_table_uses_the_schema_collation()
+    {
+        // MySQL 8 refuses a foreign key between columns of different collations, and a table
+        // created without one gets the server default (utf8mb4_0900_ai_ci), not ours. MariaDB
+        // accepts it, so only CI would notice.
+        var tables = MigrationRunner.All
+            .SelectMany(migration => System.Text.RegularExpressions.Regex.Matches(
+                    migration.Sql, @"CREATE TABLE[^;]*;", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Select(match => (migration.Name, Table: match.Value)))
+            .ToList();
+
+        Assert.NotEmpty(tables);
+        Assert.All(tables, table => Assert.True(
+            table.Table.Contains("COLLATE=utf8mb4_unicode_ci", StringComparison.Ordinal),
+            $"{table.Name}: {table.Table[..Math.Min(60, table.Table.Length)]}"));
     }
 
     [Fact]

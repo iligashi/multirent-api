@@ -39,7 +39,7 @@ public sealed record AdminReservationFilter(string? Status, string? CarId, strin
 /// <summary>One car's row of <c>GET /admin/reservations/calendar</c>.</summary>
 public sealed record CarCalendar(string CarId, string CarName, IReadOnlyList<CalendarBooking> Reservations);
 
-/// <summary>A booking that holds the car: anything but cancelled or rejected.</summary>
+/// <summary>A booking on the calendar: anything but cancelled, rejected or expired.</summary>
 public sealed record CalendarBooking
 {
     public required string Id { get; init; }
@@ -119,13 +119,14 @@ public static class AdminReservationRequest
     public const string InvalidStatusMessage = "Invalid status";
     public const string InvalidDaysMessage = "Please provide a valid number of days (1-365)";
 
+    /// <summary>Statuses staff may set. <c>expired</c> is set only by the hold job (ADR 13); staff confirm or reject it.</summary>
     public static readonly IReadOnlyList<string> Statuses = ["pending", "confirmed", "active", "completed", "cancelled", "rejected"];
 
     /// <summary>Statuses that hold the car, so a change to one checks for overlapping bookings.</summary>
     public static readonly IReadOnlyList<string> OccupyingStatuses = ["pending", "confirmed", "active"];
 
-    /// <summary>Statuses that cannot be extended.</summary>
-    public static readonly IReadOnlyList<string> ClosedStatuses = ["completed", "cancelled", "rejected"];
+    /// <summary>Statuses that cannot be extended. An expired booking (ADR 13) is confirmed again first.</summary>
+    public static readonly IReadOnlyList<string> ClosedStatuses = ["completed", "cancelled", "rejected", "expired"];
 
     /// <summary>The new status, or null when it is not one of <see cref="Statuses"/>.</summary>
     public static string? ReadStatus(JsonElement body) =>

@@ -58,6 +58,12 @@ internal static class ReservationEndpoints
             return bodyError;
         }
 
+        var (key, keyError) = ReadIdempotencyKey(context.Request);
+        if (keyError is not null)
+        {
+            return keyError;
+        }
+
         var customer = context.CurrentUser() is { IsCustomer: true } signedIn ? signedIn : null;
         var (request, issues) = ReservationRequest.Read(body, isGuest: customer is null);
         if (request is null)
@@ -65,22 +71,53 @@ internal static class ReservationEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
+        var booking = request with { BrandId = tenant.BrandId };
+        var sender = customer is null ? "guest" : $"customer:{customer.Id}";
         try
         {
-            var reservation = await repository.CreateAsync(tenant.Id, request with { BrandId = tenant.BrandId }, customer?.Id, cancellationToken);
-            return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
+            var result = await repository.CreateAsync(tenant.Id, booking, customer?.Id, IdempotencyKeys.For(key, sender, booking), cancellationToken);
+            MarkReplay(context, result);
+            return Results.Json(new { reservation = result.Reservation }, statusCode: StatusCodes.Status201Created);
         }
         catch (ReservationException exception)
         {
-            return ErrorHandling.Error(StatusCode(exception.Failure), exception.Message);
+            return Failure(exception);
         }
     }
+
+    /// <summary>The optional <c>Idempotency-Key</c> header (ADR 13), or a 400 when it is malformed.</summary>
+    internal static (string? Key, IResult? Error) ReadIdempotencyKey(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue(IdempotencyKeys.Header, out var values))
+        {
+            return (null, null);
+        }
+
+        var key = values.Count == 1 ? values[0] : null;
+        return IdempotencyKeys.IsValid(key)
+            ? (key, null)
+            : (null, ErrorHandling.Error(StatusCodes.Status400BadRequest, IdempotencyKeys.InvalidMessage));
+    }
+
+    /// <summary>Tells the client a retried request returned the booking it had already made.</summary>
+    internal static void MarkReplay(HttpContext context, BookingResult result)
+    {
+        if (result.Replayed)
+        {
+            context.Response.Headers[IdempotencyKeys.ReplayedHeader] = "true";
+        }
+    }
+
+    internal static IResult Failure(ReservationException exception) => exception.Failure == ReservationFailure.IdempotencyKeyReused
+        ? ErrorHandling.Error(StatusCodes.Status422UnprocessableEntity, exception.Message, IdempotencyKeys.ReusedCode)
+        : ErrorHandling.Error(StatusCode(exception.Failure), exception.Message);
 
     internal static int StatusCode(ReservationFailure failure) => failure switch
     {
         ReservationFailure.NotFound => StatusCodes.Status404NotFound,
         ReservationFailure.Conflict => StatusCodes.Status409Conflict,
         ReservationFailure.Busy => StatusCodes.Status503ServiceUnavailable,
+        ReservationFailure.IdempotencyKeyReused => StatusCodes.Status422UnprocessableEntity,
         _ => StatusCodes.Status400BadRequest,
     };
 }

@@ -21,7 +21,7 @@ internal static partial class CorsSetup
             .AllowCredentials()
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .WithExposedHeaders(RequestIdMiddleware.HeaderName)));
+            .WithExposedHeaders(RequestIdMiddleware.HeaderName, NexoraRent.Core.Reservations.IdempotencyKeys.ReplayedHeader)));
 
         return services;
     }

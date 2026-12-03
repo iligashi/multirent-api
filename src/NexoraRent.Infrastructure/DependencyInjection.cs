@@ -68,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IStaffMfaRepository, StaffMfaRepository>();
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         services.AddScoped<IReservationRepository, ReservationRepository>();
+        services.AddScoped<IBookingHoldRepository, BookingHoldRepository>();
         services.AddScoped<IAdminReservationRepository, AdminReservationRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IAdminReviewRepository, AdminReviewRepository>();

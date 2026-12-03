@@ -39,9 +39,3 @@ public sealed record BookingPeriod(DateTime Pickup, DateTime Dropoff)
 }
 
 public sealed record BlockedPeriod(DateTime PickupDate, DateTime DropoffDate);
-
-public static class ReservationStatuses
-{
-    /// <summary>Statuses that hold a car and block other bookings.</summary>
-    public static readonly IReadOnlyList<string> Occupying = ["pending", "confirmed", "active"];
-}

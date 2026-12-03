@@ -6,10 +6,9 @@ using NexoraRent.Infrastructure.Data;
 namespace NexoraRent.Infrastructure.Reservations;
 
 /// <summary>
-/// Reservations for customers. The SQL and the locking mirror
-/// <c>server/src/routes/reservations.routes.js</c> and <c>createReservation</c>
-/// in <c>server/src/services/reservations.js</c>, so Express and this API can
-/// take bookings at the same time without double-booking a car.
+/// Reservations for customers, and the booking write shared with staff bookings. A booking is
+/// made under the car lock and checked with <see cref="CarOccupancy"/>, so a car is never booked
+/// twice; a request with an Idempotency-Key that was already used returns that booking (ADR 13).
 /// </summary>
 public sealed class ReservationRepository(MySqlConnectionFactory connections, TimeProvider time) : IReservationRepository
 {
@@ -24,17 +23,90 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
         """;
 
-    public async Task<Reservation> CreateAsync(string tenantId, NewReservation reservation, string? customerAccountId, CancellationToken cancellationToken)
+    public async Task<BookingResult> CreateAsync(
+        string tenantId, NewReservation reservation, string? customerAccountId, IdempotentRequest? idempotency, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reservation);
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await CarReservationLock.RunAsync(connection, reservation.CarId, async () =>
         {
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            if (idempotency is not null && await ReplayAsync(connection, transaction, tenantId, idempotency, cancellationToken) is { } earlier)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return new BookingResult(earlier, Replayed: true);
+            }
+
             var created = await InsertAsync(connection, transaction, tenantId, reservation, customerAccountId, cancellationToken);
+            if (idempotency is not null)
+            {
+                await RememberAsync(connection, transaction, tenantId, idempotency, created.Id, cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
-            return created;
+            return new BookingResult(created, Replayed: false);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The booking an earlier request with the same key made, or null when the key is new. A key
+    /// sent by someone else or for a different booking is refused; a key older than its lifetime is
+    /// forgotten here, before the cleanup job gets to it. A plain read: a repeat of the same booking
+    /// waits on the same car lock, and a locking read of a missing key would take a gap lock that
+    /// deadlocks two bookings of different cars.
+    /// </summary>
+    private static async Task<Reservation?> ReplayAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, IdempotentRequest idempotency, CancellationToken cancellationToken)
+    {
+        var earlier = await connection.QuerySingleOrDefaultAsync<EarlierRequest>(new CommandDefinition(
+            $"""
+            SELECT sender, request_hash, reservation_id, created_at < UTC_TIMESTAMP() - INTERVAL {IdempotencyKeys.KeptHours} HOUR AS is_stale
+            FROM reservation_requests WHERE tenant_id = @tenantId AND idempotency_key = @key
+            """,
+            new { tenantId, key = idempotency.Key }, transaction, cancellationToken: cancellationToken));
+        if (earlier is null)
+        {
+            return null;
+        }
+
+        if (earlier.IsStale)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM reservation_requests WHERE tenant_id = @tenantId AND idempotency_key = @key",
+                new { tenantId, key = idempotency.Key }, transaction, cancellationToken: cancellationToken));
+            return null;
+        }
+
+        if (!string.Equals(earlier.Sender, idempotency.Sender, StringComparison.Ordinal)
+            || !string.Equals(earlier.RequestHash, idempotency.Hash, StringComparison.Ordinal))
+        {
+            throw new ReservationException(ReservationFailure.IdempotencyKeyReused, IdempotencyKeys.ReusedMessage);
+        }
+
+        return await connection.QuerySingleAsync<Reservation>(new CommandDefinition(
+            $"SELECT {Columns} FROM reservations r WHERE r.tenant_id = @tenantId AND r.id = @id",
+            new { tenantId, id = earlier.ReservationId }, transaction, cancellationToken: cancellationToken));
+    }
+
+    private static async Task RememberAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, IdempotentRequest idempotency, string reservationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO reservation_requests (tenant_id, idempotency_key, sender, request_hash, reservation_id, created_at)
+                VALUES (@tenantId, @key, @sender, @hash, @reservationId, UTC_TIMESTAMP())
+                """,
+                new { tenantId, key = idempotency.Key, sender = idempotency.Sender, hash = idempotency.Hash, reservationId },
+                transaction,
+                cancellationToken: cancellationToken));
+        }
+        catch (MySqlException exception) when (exception.ErrorCode is MySqlErrorCode.DuplicateKeyEntry or MySqlErrorCode.LockDeadlock)
+        {
+            // The same key, at the same moment, for another car (another lock): one of the two wins.
+            throw new ReservationException(ReservationFailure.Conflict, IdempotencyKeys.InProgressMessage);
+        }
     }
 
     private async Task<Reservation> InsertAsync(
@@ -62,13 +134,8 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
             throw new ReservationException(ReservationFailure.Conflict, "Car is not available");
         }
 
-        var overlap = await connection.QueryFirstOrDefaultAsync<string>(Command("""
-            SELECT id FROM reservations
-            WHERE tenant_id = @tenantId AND car_id = @carId AND status IN ('pending', 'confirmed', 'active')
-              AND pickup_date < @dropoff AND dropoff_date > @pickup
-            LIMIT 1 FOR UPDATE
-            """, new { tenantId, carId, pickup, dropoff }));
-        if (overlap is not null)
+        var turnaround = await CarOccupancy.TurnaroundAsync(connection, transaction, tenantId, cancellationToken);
+        if (await CarOccupancy.FindClashAsync(connection, transaction, tenantId, carId, null, pickup, dropoff, turnaround, cancellationToken) is not null)
         {
             throw new ReservationException(ReservationFailure.Conflict, "Car is not available for selected dates");
         }
@@ -96,10 +163,11 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         var id = Guid.NewGuid().ToString();
         await connection.ExecuteAsync(Command("""
             INSERT INTO reservations (id, tenant_id, brand_id, reservation_no, customer_account_id, car_id, pickup_location, dropoff_location,
-              pickup_date, dropoff_date, status, total_days, daily_rate, extras_total, total_price,
+              pickup_date, dropoff_date, status, hold_expires_at, total_days, daily_rate, extras_total, total_price,
               guest_name, guest_email, guest_phone, notes, admin_notes)
             VALUES (@id, @tenantId, @brandId, @reservationNo, @customerAccountId, @carId, @pickupLocation, @dropoffLocation,
-              @pickup, @dropoff, @status, @days, @dailyRate, @extrasTotal, @totalPrice,
+              @pickup, @dropoff, @status, IF(@status = 'pending', UTC_TIMESTAMP() + INTERVAL @holdHours HOUR, NULL),
+              @days, @dailyRate, @extrasTotal, @totalPrice,
               @guestName, @guestEmail, @guestPhone, @notes, @adminNotes)
             """, new
         {
@@ -123,6 +191,7 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
             notes = request.Notes,
             status = request.Status,
             adminNotes = request.AdminNotes,
+            holdHours = BookingHolds.PendingHoldHours,
         }));
 
         foreach (var extra in extras)
@@ -217,6 +286,14 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
             $"SELECT {Columns} FROM reservations r WHERE r.tenant_id = @tenantId AND r.id = @id AND r.customer_account_id = @customerAccountId",
             new { tenantId, id, customerAccountId }, cancellationToken: cancellationToken));
         return reservation is { Status: "cancelled" } ? reservation : null;
+    }
+
+    private sealed class EarlierRequest
+    {
+        public required string Sender { get; init; }
+        public required string RequestHash { get; init; }
+        public required string ReservationId { get; init; }
+        public bool IsStale { get; init; }
     }
 
     private sealed class CarRow

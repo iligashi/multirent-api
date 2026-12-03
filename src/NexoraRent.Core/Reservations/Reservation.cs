@@ -15,6 +15,17 @@ public record Reservation
     public DateTime PickupDate { get; init; }
     public DateTime DropoffDate { get; init; }
     public required string Status { get; init; }
+
+    /// <summary>
+    /// When a pending booking stops holding its car (ADR 13); null for any other status. Stored in
+    /// UTC and sent with its <c>Z</c>, unlike the wall-clock pick-up and return times.
+    /// </summary>
+    public DateTime? HoldExpiresAt
+    {
+        get;
+        init => field = value is { } time ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : null;
+    }
+
     public int TotalDays { get; init; }
     public decimal DailyRate { get; init; }
     public decimal? ExtrasTotal { get; init; }
@@ -99,6 +110,9 @@ public enum ReservationFailure
     Conflict,
     Invalid,
     Busy,
+
+    /// <summary>The Idempotency-Key was used for a different booking (422, ADR 13).</summary>
+    IdempotencyKeyReused,
 }
 
 /// <summary>A booking rule was broken. The message is the one Express returns.</summary>
@@ -130,12 +144,14 @@ public sealed class ReservationException : Exception
 public interface IReservationRepository
 {
     /// <summary>
-    /// Books a car, holding the same per-car advisory lock as Express
-    /// (<c>nexorarent:reservation:{carId}</c>) so the two APIs never double-book.
+    /// Books a car under the per-car lock (<c>nexorarent:reservation:{carId}</c>) every booking
+    /// write takes, so a car is never booked twice (ADR 13).
     /// </summary>
     /// <exception cref="ReservationException">A booking rule is broken.</exception>
     /// <param name="customerAccountId">The signed-in customer; null for a guest booking.</param>
-    Task<Reservation> CreateAsync(string tenantId, NewReservation reservation, string? customerAccountId, CancellationToken cancellationToken);
+    /// <param name="idempotency">The request's Idempotency-Key: a repeat returns the booking it made.</param>
+    Task<BookingResult> CreateAsync(
+        string tenantId, NewReservation reservation, string? customerAccountId, IdempotentRequest? idempotency, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<ReservationListItem>> ListForCustomerAsync(string tenantId, string customerAccountId, CancellationToken cancellationToken);
 

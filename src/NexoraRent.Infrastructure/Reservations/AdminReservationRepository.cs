@@ -32,13 +32,6 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
         LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
         """;
 
-    private const string OverlapSql = """
-        SELECT id FROM reservations
-        WHERE tenant_id = @tenantId AND car_id = @carId AND id <> @id AND status IN ('pending', 'confirmed', 'active')
-          AND pickup_date < @dropoff AND dropoff_date > @pickup
-        LIMIT 1 FOR UPDATE
-        """;
-
     private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
 
     public async Task<AdminReservationPage> ListAsync(string tenantId, AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken)
@@ -98,7 +91,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
               COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer
             FROM reservations r
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
-            WHERE r.tenant_id = @tenantId AND r.status NOT IN ('cancelled', 'rejected')
+            WHERE r.tenant_id = @tenantId AND r.status NOT IN ('cancelled', 'rejected', 'expired')
             ORDER BY r.pickup_date, r.id;
             """;
 
@@ -144,8 +137,9 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
                 new { tenantId, id }))
                 ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
 
-            if (occupying && await connection.QueryFirstOrDefaultAsync<string>(Command(
-                    OverlapSql, new { tenantId, carId, id, pickup = current.PickupDate, dropoff = current.DropoffDate })) is not null)
+            var turnaround = await CarOccupancy.TurnaroundAsync(connection, transaction, tenantId, cancellationToken);
+            if (occupying && await CarOccupancy.FindClashAsync(
+                    connection, transaction, tenantId, carId, id, current.PickupDate, current.DropoffDate, turnaround, cancellationToken) is not null)
             {
                 throw new ReservationException(ReservationFailure.Conflict, "Car is not available for selected dates");
             }
@@ -162,9 +156,19 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
                 }
             }
 
+            // A booking set (back) to pending gets a new 24-hour hold; any other status needs none (ADR 13).
+            // hold_expires_at is assigned first: MySQL applies SET left to right, so it still sees the old status.
             await connection.ExecuteAsync(Command(
-                "UPDATE reservations SET status = @status, admin_notes = COALESCE(@adminNotes, admin_notes) WHERE tenant_id = @tenantId AND id = @id",
-                new { status, adminNotes, tenantId, id }));
+                """
+                UPDATE reservations
+                SET hold_expires_at = CASE
+                      WHEN @status <> 'pending' THEN NULL
+                      WHEN status = 'pending' THEN hold_expires_at
+                      ELSE UTC_TIMESTAMP() + INTERVAL @holdHours HOUR END,
+                    status = @status, admin_notes = COALESCE(@adminNotes, admin_notes)
+                WHERE tenant_id = @tenantId AND id = @id
+                """,
+                new { status, adminNotes, tenantId, id, holdHours = BookingHolds.PendingHoldHours }));
 
             // Express earns again every time a booking is marked completed; here only the first time.
             if (status == "completed" && current.Status != "completed" && current.UserId is not null && (current.LoyaltyPointsEarned ?? 0) == 0)
@@ -242,8 +246,9 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             }
 
             var newDropoff = reservation.DropoffDate.AddDays(extraDays);
-            if (await connection.QueryFirstOrDefaultAsync<string>(Command(
-                    OverlapSql, new { tenantId, carId, id, pickup = reservation.PickupDate, dropoff = newDropoff })) is not null)
+            var turnaround = await CarOccupancy.TurnaroundAsync(connection, transaction, tenantId, cancellationToken);
+            if (await CarOccupancy.FindClashAsync(
+                    connection, transaction, tenantId, carId, id, reservation.PickupDate, newDropoff, turnaround, cancellationToken) is not null)
             {
                 throw new ReservationException(ReservationFailure.Conflict, "Car is not available for the extended dates");
             }

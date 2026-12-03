@@ -54,6 +54,12 @@ internal static partial class AdminReservationEndpoints
             return bodyError;
         }
 
+        var (key, keyError) = ReservationEndpoints.ReadIdempotencyKey(context.Request);
+        if (keyError is not null)
+        {
+            return keyError;
+        }
+
         var (request, issues) = ReservationRequest.ReadAdmin(body);
         if (request is null)
         {
@@ -63,13 +69,16 @@ internal static partial class AdminReservationEndpoints
         try
         {
             // Staff book for a customer as a guest booking: the customer's details, no account.
-            var created = await reservations.CreateAsync(tenant.Id, request, customerAccountId: null, cancellationToken);
-            var reservation = await repository.GetCreatedAsync(tenant.Id, created.Id, cancellationToken);
+            var sender = $"staff:{context.CurrentUser()!.Id}";
+            var created = await reservations.CreateAsync(
+                tenant.Id, request, customerAccountId: null, IdempotencyKeys.For(key, sender, request), cancellationToken);
+            ReservationEndpoints.MarkReplay(context, created);
+            var reservation = await repository.GetCreatedAsync(tenant.Id, created.Reservation.Id, cancellationToken);
             return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
         }
         catch (ReservationException exception)
         {
-            return ErrorHandling.Error(ReservationEndpoints.StatusCode(exception.Failure), exception.Message);
+            return ReservationEndpoints.Failure(exception);
         }
     }
 

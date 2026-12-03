@@ -3,6 +3,7 @@ using Dapper;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Reservations;
 using NexoraRent.Infrastructure.Data;
+using NexoraRent.Infrastructure.Reservations;
 
 namespace NexoraRent.Infrastructure.Cars;
 
@@ -12,10 +13,6 @@ namespace NexoraRent.Infrastructure.Cars;
 /// </summary>
 public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepository
 {
-    // A plain array, so Dapper expands "IN @statuses" into IN ('pending', ...).
-    // An IReadOnlyList<string> would go through JsonStringListHandler and be sent as one JSON string.
-    private static readonly string[] OccupyingStatuses = [.. ReservationStatuses.Occupying];
-
     private const string PrimaryImage =
         "(SELECT url FROM car_images WHERE tenant_id = c.tenant_id AND car_id = c.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)";
 
@@ -179,47 +176,25 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
     public async Task<bool?> IsAvailableAsync(string tenantId, string carId, BookingPeriod period, CancellationToken cancellationToken)
     {
-        const string sql = """
-            SELECT is_available FROM cars WHERE tenant_id = @tenantId AND id = @carId;
-
-            SELECT EXISTS (
-                SELECT 1 FROM reservations
-                WHERE tenant_id = @tenantId AND car_id = @carId
-                  AND status IN @statuses
-                  AND pickup_date < @dropoff AND dropoff_date > @pickup
-            );
-            """;
-
+        ArgumentNullException.ThrowIfNull(period);
         await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(
-            sql,
-            new { tenantId, carId, statuses = OccupyingStatuses, pickup = period.Pickup, dropoff = period.Dropoff },
-            cancellationToken: cancellationToken));
-
-        var isAvailable = await results.ReadSingleOrDefaultAsync<bool?>();
+        var isAvailable = await connection.QuerySingleOrDefaultAsync<bool?>(new CommandDefinition(
+            "SELECT is_available FROM cars WHERE tenant_id = @tenantId AND id = @carId", new { tenantId, carId }, cancellationToken: cancellationToken));
         if (isAvailable is null)
         {
             return null;
         }
 
-        var hasOverlap = await results.ReadSingleAsync<bool>();
-        return isAvailable.Value && !hasOverlap;
+        // The same rule a booking is checked against (ADR 13), so "available" means bookable.
+        var turnaround = await CarOccupancy.TurnaroundAsync(connection, null, tenantId, cancellationToken);
+        var clash = await CarOccupancy.FindClashAsync(connection, null, tenantId, carId, null, period.Pickup, period.Dropoff, turnaround, cancellationToken);
+        return isAvailable.Value && clash is null;
     }
 
     public async Task<IReadOnlyList<BlockedPeriod>> ListBlockedPeriodsAsync(string tenantId, string carId, CancellationToken cancellationToken)
     {
-        const string sql = """
-            SELECT pickup_date, dropoff_date FROM reservations
-            WHERE tenant_id = @tenantId AND car_id = @carId AND status IN @statuses
-            ORDER BY pickup_date
-            """;
-
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<BlockedPeriod>(new CommandDefinition(
-            sql,
-            new { tenantId, carId, statuses = OccupyingStatuses },
-            cancellationToken: cancellationToken));
-        return rows.AsList();
+        return await CarOccupancy.BlockedPeriodsAsync(connection, tenantId, carId, cancellationToken);
     }
 
     /// <summary>Treats % and _ in the search text as literal characters.</summary>
