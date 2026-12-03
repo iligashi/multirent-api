@@ -25,9 +25,9 @@ public sealed class RentalDriverRepository(MySqlConnectionFactory connections, T
         """;
 
     // The retention clock (ADR 12) starts when a rental closes: a completed one at its return, a
-    // cancelled or rejected one when it was closed, however far off its planned dates were.
+    // cancelled, rejected or expired one when it was closed, however far off its planned dates were.
     // updated_at stands in for the close time; it can only be later, so nothing goes early.
-    private static readonly string[] NeverRanStatuses = ["cancelled", "rejected"];
+    private static readonly string[] NeverRanStatuses = ["cancelled", "rejected", "expired"];
 
     public async Task<RentalDrivers?> ListAsync(string tenantId, string reservationId, CancellationToken cancellationToken)
     {

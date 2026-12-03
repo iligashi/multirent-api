@@ -11,7 +11,7 @@ folder holds the decisions we take from it and where the work stands.
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
 | 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); platform administration: companies, audit, support sessions, staff MFA, audit viewer, platform staff roles; next: the security review |
-| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | not started; business questions answered (see below) |
+| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | in progress: per-brand prices, rental drivers and booking concurrency done (see below) |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
@@ -100,7 +100,17 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    after the rental closes unless held. Routes under `/admin/reservations/{id}/drivers`;
    `RentalDriverApiTests`, the support-session tests and the matrix cover it. Admin screen: the
    reservation detail. Scans wait for file storage.
-3. **Next:** booking concurrency (blueprint ADR-0006).
+3. **Booking concurrency:** API done
+   ([ADR 13](../adr/0013-booking-concurrency.md)). One rule (`CarOccupancy`) decides whether a
+   booking holds its car, and every booking write takes the car's lock first, so two requests
+   for the same time cannot both succeed. An unanswered `pending` booking holds its car for
+   24 hours, then the hold job marks it `expired`; staff may still confirm it if the time is
+   free. Booking requests may send an `Idempotency-Key`: a retry returns the booking already
+   made (`Idempotent-Replayed: true`), a key reused for other details is refused with 422. Each
+   company sets `turnaround_minutes` (0 to 1440, default 0), kept free around every booking.
+   `BookingConcurrencyApiTests` cover the burst, retries, expiry and turnaround. Admin screens:
+   the settings page (turnaround), the reservations list and detail (expired, hold time).
+   Customer expiry notices wait for the outbox (blueprint ADR-0010).
 
 ## Decisions
 
@@ -118,9 +128,9 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [10](../adr/0010-staff-mfa.md) | TOTP two-factor sign-in for staff, required for the platform | ADR-0011 | accepted |
 | [11](../adr/0011-per-brand-pricing.md) | Per-brand car prices from the storefront host | §19 Q1 | accepted |
 | [12](../adr/0012-rental-drivers-and-documents.md) | Rental drivers, document checks before pick-up, audited reads, one-year retention | §19 | accepted |
+| [13](../adr/0013-booking-concurrency.md) | Per-car lock, one occupancy rule, 24-hour pending holds, idempotent booking requests, per-company turnaround | ADR-0006 | accepted |
 
-Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
-reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
+Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2), jobs and outbox (0010, Phase 2), audit and
 support access (0011, Phase 1: [ADR 9](../adr/0009-platform-administration-and-support-access.md)), export and retention (0013, Phase 3), enterprise isolation
 (0014, Phase 6).

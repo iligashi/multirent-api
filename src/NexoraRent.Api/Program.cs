@@ -30,6 +30,7 @@ builder.Services.Configure<ImageStorageOptions>(builder.Configuration.GetSection
 builder.Services.PostConfigure<ImageStorageOptions>(options => LegacyEnvironment.ApplyImageStorage(builder.Configuration, builder.Environment, options));
 builder.Services.AddSingleton<UploadGate>();
 builder.Services.AddHostedService<DriverDocumentRetention>();
+builder.Services.AddHostedService<BookingHoldExpiry>();
 builder.Services.AddScoped<ImageUploader>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>

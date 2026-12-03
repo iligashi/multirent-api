@@ -58,7 +58,7 @@ may later tighten the rules, never loosen them.
 ### Retention
 
 A daily job removes the personal fields (name, birth date, document numbers and dates) of
-drivers whose rental closed (`completed`, `cancelled` or `rejected`) more than a year ago, unless
+drivers whose rental closed (`completed`, `cancelled`, `rejected` or, since ADR 13, `expired`) more than a year ago, unless
 `retention_hold` is set. The check result, who checked and when stay with the rental, and
 `purged_at` records the removal. The job uses only the reservation's own dates, so it runs the
 same for every company.

@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using NexoraRent.Core.Reservations;
 
 namespace NexoraRent.Core.Settings;
 
@@ -30,6 +31,12 @@ public static class SettingsRequest
             if (property.Name.Length is 0 or > MaxKeyLength)
             {
                 return (null, $"Setting keys must be 1 to {MaxKeyLength} characters");
+            }
+
+            // Settings are free-form, except the ones the booking rules read (ADR 13).
+            if (property.Name == Turnaround.SettingKey && !Turnaround.IsValid(property.Value))
+            {
+                return (null, Turnaround.InvalidMessage);
             }
 
             var json = Compact(property.Value);
