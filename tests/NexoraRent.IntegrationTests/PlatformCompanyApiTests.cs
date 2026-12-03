@@ -175,15 +175,19 @@ public class PlatformCompanyApiTests(ApiFixture api)
             await GrantAsync(db, platformUser, PlatformRoles.Owner);
             var platform = TestData.MfaToken(platformUser);
             var taken = await db.ExecuteScalarAsync<string>("SELECT slug FROM tenants WHERE id = @id", new { id = TestData.TenantId });
-            var before = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenants");
+            string[] refused = ["admin", "api", "Big-Rentals", "-lead", "trail-", "two--hyphens", "xn--punycode", "ümlaut", "", new string('a', 64)];
 
             Assert.Equal(HttpStatusCode.Conflict, (await CreateAsync(platform, taken!)).StatusCode);
-            foreach (var slug in new[] { "admin", "api", "Big-Rentals", "-lead", "trail-", "two--hyphens", "xn--punycode", "ümlaut", "", new string('a', 64) })
+            foreach (var slug in refused)
             {
                 Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(platform, slug)).StatusCode);
             }
 
-            Assert.Equal(before, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenants"));
+            // Not a count of all tenants: other tests create and remove companies of their own meanwhile.
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenants WHERE slug = @taken", new { taken }));
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM tenants WHERE slug IN @slugs",
+                new { slugs = refused.Concat(refused.Select(s => s.ToLowerInvariant())).Distinct().ToArray() }));
         }
         finally
         {

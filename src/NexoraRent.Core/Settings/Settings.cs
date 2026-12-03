@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using NexoraRent.Core.Drivers;
 using NexoraRent.Core.Reservations;
 
 namespace NexoraRent.Core.Settings;
@@ -33,10 +34,15 @@ public static class SettingsRequest
                 return (null, $"Setting keys must be 1 to {MaxKeyLength} characters");
             }
 
-            // Settings are free-form, except the ones the booking rules read (ADR 13).
+            // Settings are free-form, except the ones the API itself reads (ADR 13, ADR 15).
             if (property.Name == Turnaround.SettingKey && !Turnaround.IsValid(property.Value))
             {
                 return (null, Turnaround.InvalidMessage);
+            }
+
+            if (property.Name == DocumentScanRules.SettingKey && !DocumentScanRules.IsValidSetting(property.Value))
+            {
+                return (null, DocumentScanRules.InvalidSettingMessage);
             }
 
             var json = Compact(property.Value);

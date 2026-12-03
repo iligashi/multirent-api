@@ -45,10 +45,20 @@ public static class ImageUploadRules
         new HashSet<string>(StringComparer.Ordinal) { "image/jpeg", "image/png", "image/webp", "image/avif" };
 }
 
+/// <summary>How an upload is re-encoded: the largest side, the WebP quality, and the most pixels a file may decode to.</summary>
+public sealed record ImageLimits(int MaxDimension, int WebpQuality, long MaxInputPixels)
+{
+    /// <summary>Car and blog images, shown on the storefront.</summary>
+    public static ImageLimits Public { get; } = new(ImageUploadRules.MaxDimension, ImageUploadRules.WebpQuality, ImageUploadRules.MaxInputPixels);
+}
+
 /// <summary>Decodes an upload, checks it is one of the allowed formats and re-encodes it as WebP.</summary>
 public interface IImageOptimizer
 {
-    OptimizedImage Optimize(byte[] file);
+    OptimizedImage Optimize(byte[] file, ImageLimits limits);
+
+    /// <summary>With the limits of storefront images.</summary>
+    OptimizedImage Optimize(byte[] file) => Optimize(file, ImageLimits.Public);
 }
 
 /// <summary>Where optimized images are kept: a local folder in development, object storage in production.</summary>

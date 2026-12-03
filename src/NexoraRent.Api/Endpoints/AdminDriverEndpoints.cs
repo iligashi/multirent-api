@@ -63,13 +63,20 @@ internal static class AdminDriverEndpoints
     }
 
     private static async Task<IResult> RemoveAsync(
-        string reservationId, string driverId, RequestTenant tenant, IRentalDriverRepository repository, CancellationToken cancellationToken) =>
-        await repository.RemoveAsync(tenant.Id, reservationId, driverId, cancellationToken) switch
+        string reservationId, string driverId, RequestTenant tenant, IRentalDriverRepository repository,
+        IDocumentScanRepository scans, IDocumentStorage storage, CancellationToken cancellationToken)
+    {
+        // The driver's scans go first (ADR 15): a scan row must not outlive its driver, nor an object its row.
+        await DocumentScanRemoval.RemoveAsync(
+            await scans.ListObjectsAsync(tenant.Id, reservationId, driverId, cancellationToken), scans, storage, cancellationToken);
+
+        return await repository.RemoveAsync(tenant.Id, reservationId, driverId, cancellationToken) switch
         {
             DriverWriteStatus.ReservationNotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, ReservationNotFound),
             DriverWriteStatus.DriverNotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, DriverNotFound),
             _ => Results.Ok(new { removed = driverId }),
         };
+    }
 
     private static async Task<IResult> HoldAsync(
         string reservationId, string driverId, HttpContext context, RequestTenant tenant, IRentalDriverRepository repository, CancellationToken cancellationToken)

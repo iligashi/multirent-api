@@ -102,6 +102,11 @@ public static class DependencyInjection
             provider.GetRequiredService<IOptions<ImageStorageOptions>>().Value.UseObjectStorage
                 ? ActivatorUtilities.CreateInstance<ObjectImageStorage>(provider)
                 : ActivatorUtilities.CreateInstance<LocalImageStorage>(provider));
+        services.AddSingleton<IDocumentStorage>(provider =>
+            provider.GetRequiredService<IOptions<ImageStorageOptions>>().Value.UseObjectStorage
+                ? ActivatorUtilities.CreateInstance<ObjectDocumentStorage>(provider)
+                : ActivatorUtilities.CreateInstance<LocalDocumentStorage>(provider));
+        services.AddScoped<IDocumentScanRepository, DocumentScanRepository>();
         return services;
     }
 }

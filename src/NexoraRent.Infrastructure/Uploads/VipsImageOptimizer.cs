@@ -5,7 +5,8 @@ namespace NexoraRent.Infrastructure.Uploads;
 
 /// <summary>
 /// Port of <c>saveOptimizedImage</c> in Express, on libvips (the engine sharp wraps): the upload is
-/// rotated by its EXIF orientation, scaled down to fit 1600×1600 and saved as WebP at quality 80.
+/// rotated by its EXIF orientation, scaled down to fit 1600×1600 and saved as WebP at quality 80
+/// (document scans keep more: <see cref="ImageLimits"/>).
 /// <para>
 /// Uploads are untrusted, so only the JPEG, PNG, WebP and HEIF loaders may run (every other
 /// libvips loader is blocked), the pixel count is checked from the header before anything is
@@ -35,9 +36,12 @@ public sealed class VipsImageOptimizer : IImageOptimizer
 
     public VipsImageOptimizer() => _ = Configured.Value;
 
-    public OptimizedImage Optimize(byte[] file)
+    public OptimizedImage Optimize(byte[] file) => Optimize(file, ImageLimits.Public);
+
+    public OptimizedImage Optimize(byte[] file, ImageLimits limits)
     {
         ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(limits);
         try
         {
             // Sequential access reads the header only; pixels are decoded by the thumbnail below.
@@ -48,7 +52,7 @@ public sealed class VipsImageOptimizer : IImageOptimizer
                     return OptimizedImage.Refused(ImageUploadRules.FormatMessage);
                 }
 
-                if ((long)header.Width * header.Height > ImageUploadRules.MaxInputPixels)
+                if ((long)header.Width * header.Height > limits.MaxInputPixels)
                 {
                     return OptimizedImage.Refused(ImageUploadRules.InvalidImageMessage);
                 }
@@ -56,12 +60,12 @@ public sealed class VipsImageOptimizer : IImageOptimizer
 
             using var resized = Image.ThumbnailBuffer(
                 file,
-                ImageUploadRules.MaxDimension,
-                height: ImageUploadRules.MaxDimension,
+                limits.MaxDimension,
+                height: limits.MaxDimension,
                 size: Enums.Size.Down,
                 outputProfile: "srgb",
                 failOn: Enums.FailOn.Error);
-            return new OptimizedImage(resized.WebpsaveBuffer(q: ImageUploadRules.WebpQuality, keep: Enums.ForeignKeep.None), null);
+            return new OptimizedImage(resized.WebpsaveBuffer(q: limits.WebpQuality, keep: Enums.ForeignKeep.None), null);
         }
         catch (VipsException)
         {

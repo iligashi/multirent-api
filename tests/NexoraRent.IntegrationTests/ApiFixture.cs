@@ -35,6 +35,9 @@ public sealed class ApiFixture : IAsyncLifetime
     /// <summary>Where the API under test writes uploaded images.</summary>
     public static readonly string UploadsDirectory = Path.Combine(Path.GetTempPath(), $"nexorarent-uploads-{Guid.NewGuid():N}");
 
+    /// <summary>The private document scan folder (ADR 15); nothing serves it.</summary>
+    public static readonly string DocumentsDirectory = Path.Combine(Path.GetTempPath(), $"nexorarent-documents-{Guid.NewGuid():N}");
+
     private MySqlContainer? _mysql;
     private string? _connectionString;
     private WebApplicationFactory<Program>? _factory;
@@ -139,6 +142,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("RateLimits:ContactPerWindow", "100000");
             builder.UseSetting("RateLimits:UploadsPerWindow", "100000");
             builder.UseSetting("UPLOADS_DIR", UploadsDirectory);
+            builder.UseSetting("DOCUMENT_STORAGE_DIR", DocumentsDirectory);
         });
     }
 

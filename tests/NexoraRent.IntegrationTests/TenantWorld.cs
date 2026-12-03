@@ -51,6 +51,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             Extra = New(),
             Reservation = New(),
             Driver = New(),
+            Scan = New(),
             CompletedReservation = New(),
             Review = New(),
             Blog = New(),
@@ -100,6 +101,8 @@ internal sealed class TenantWorld : IAsyncDisposable
                 check_result, check_failures, checked_at)
               VALUES (@Driver, @Tenant, @CompletedReservation, FALSE, @Marker, '1990-04-02', @Slug, 'XK',
                 'B', '2010-05-01', '2040-05-01', 'passport', @Slug, '2040-05-01', 'passed', JSON_ARRAY(), UTC_TIMESTAMP());
+            INSERT INTO driver_document_scans (id, tenant_id, reservation_id, driver_id, kind, object_key, byte_size, sha256)
+              VALUES (@Scan, @Tenant, @CompletedReservation, @Driver, 'passport', CONCAT('tenants/', @Tenant, '/scans/', @Scan), 1, REPEAT('0', 64));
             INSERT INTO reservation_extras (id, tenant_id, reservation_id, extra_id, quantity, price) VALUES (@ReservationExtra, @Tenant, @Reservation, @Extra, 1, 8.00);
             INSERT INTO reviews (id, tenant_id, customer_account_id, reservation_id, rating, comment, is_approved)
               VALUES (@Review, @Tenant, @Customer, @CompletedReservation, 5, @Marker, true);
@@ -133,7 +136,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             new
             {
                 ids.Tenant, ids.Marker, ids.Host, ids.Owner, ids.Customer, ids.CustomerEmail, ids.Car, ids.CarSlug, ids.Image,
-                ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Driver, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
+                ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Driver, ids.Scan, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
                 ids.Expense, ids.MaintenanceType, ids.MaintenanceRecord, ids.LoyaltyAccount, ids.Reward, ids.Template, ids.Rule, ids.Delivery,
                 Slug = $"matrix-{tag}",
                 MarkerJson = $"\"{ids.Marker}\"",
@@ -236,6 +239,9 @@ internal sealed record TenantIds
 
     /// <summary>An additional driver of <see cref="CompletedReservation"/>, with documents.</summary>
     public string Driver { get; init; } = "";
+
+    /// <summary>A scan of <see cref="Driver"/>'s documents; its row only, no stored file.</summary>
+    public string Scan { get; init; } = "";
     public string CompletedReservation { get; init; } = "";
     public string Review { get; init; } = "";
     public string Blog { get; init; } = "";
