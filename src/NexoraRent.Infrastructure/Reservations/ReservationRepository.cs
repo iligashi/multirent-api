@@ -19,8 +19,8 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         pl.name AS pickup_location_name, dl.name AS dropoff_location_name
         FROM reservations r
         JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-        LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
-        LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
+        LEFT JOIN branches pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
+        LEFT JOIN branches dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
         """;
 
     public async Task<BookingResult> CreateAsync(
@@ -141,7 +141,7 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         }
 
         var activeLocations = (await connection.QueryAsync<string>(Command(
-            "SELECT id FROM locations WHERE tenant_id = @tenantId AND is_active = true AND (id = @pickupLocation OR id = @dropoffLocation)",
+            "SELECT id FROM branches WHERE tenant_id = @tenantId AND is_active = true AND (id = @pickupLocation OR id = @dropoffLocation)",
             new { tenantId, pickupLocation = request.PickupLocation, dropoffLocation = request.DropoffLocation })))
             .ToHashSet(StringComparer.Ordinal);
         if (!activeLocations.Contains(request.PickupLocation) || !activeLocations.Contains(request.DropoffLocation))

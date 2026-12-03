@@ -304,8 +304,8 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
               pl.name AS pickup_location_name, dl.name AS dropoff_location_name
             FROM reservations r
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-            LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
-            LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
+            LEFT JOIN branches pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
+            LEFT JOIN branches dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
             WHERE r.tenant_id = @tenantId AND r.id = @id
             """,
             new { tenantId, id }, cancellationToken: cancellationToken));
@@ -324,8 +324,8 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
               COALESCE(r.guest_phone, u.phone) AS customer_phone
             FROM reservations r
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-            LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
-            LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
+            LEFT JOIN branches pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
+            LEFT JOIN branches dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             WHERE r.tenant_id = @tenantId AND r.id = @id;
 

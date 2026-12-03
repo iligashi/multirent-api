@@ -12,7 +12,7 @@ migration's header comment, and review rejects a tenant-owned table without `ten
 | `users` | platform | drop `role` (contract step) | Staff, drivers and platform staff only; customers move out ([ADR 4](../adr/0004-staff-identity-and-customer-accounts.md)) |
 | `refresh_token_sessions` | platform | add `subject_type` (`staff`/`customer`) and nullable `tenant_id`; `user_id` becomes `subject_id` | Sessions are per subject; a customer session is bound to its tenant |
 | `_migrations` | platform | none | Migration bookkeeping |
-| `locations` | tenant | becomes `branches` (rename in Phase 2; `tenant_id` now) | Pickup and return can be different branches |
+| `branches` (was `locations`) | tenant | renamed by 018 (ADR 14); a `locations` view stays until the contract migration | Pickup and return can be different branches; staff add, change and close them under `/admin/branches` |
 | `cars` | tenant | `tenant_id`, `home_branch_id`; `slug`, `license_plate`, `vin` unique per tenant | Shared fleet across the tenant's branches |
 | `car_images` | tenant | `tenant_id`, composite FK to `cars` | Storage keys get a tenant prefix (blueprint ADR-0009) |
 | `extras` | tenant | `tenant_id` | Optional `brand_id` later ([ADR 3](../adr/0003-tenant-brands-and-legal-entities.md)) |

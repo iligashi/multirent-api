@@ -67,9 +67,9 @@ public static class DatabaseSeed
         foreach (var location in Locations)
         {
             await connection.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO locations (id, tenant_id, name, address, city, lat, lng)
+                INSERT INTO branches (id, tenant_id, name, address, city, lat, lng)
                 SELECT @Id, @TenantId, @Name, @Address, @City, @Lat, @Lng FROM DUAL
-                WHERE NOT EXISTS (SELECT 1 FROM locations WHERE tenant_id = @TenantId AND name = @Name)
+                WHERE NOT EXISTS (SELECT 1 FROM branches WHERE tenant_id = @TenantId AND name = @Name)
                 """,
                 new { Id = NewId(), TenantId = tenantId, location.Name, location.Address, location.City, location.Lat, location.Lng },
                 cancellationToken: cancellationToken));

@@ -100,7 +100,7 @@ public static class TenancyBackfill
         }
 
         var assigned = 0;
-        foreach (var table in TenantOwnedTables)
+        foreach (var table in await CurrentNamesAsync(connection, cancellationToken))
         {
             int batch;
             do
@@ -116,12 +116,32 @@ public static class TenancyBackfill
         return new BackfillResult(tenantId, created, assigned);
     }
 
+    /// <summary>Tables renamed after 007 gave them a tenant: old name, new name.</summary>
+    private static readonly Dictionary<string, string> Renamed = new(StringComparer.Ordinal)
+    {
+        ["locations"] = "branches", // 018, ADR 14
+    };
+
+    /// <summary>
+    /// <see cref="TenantOwnedTables"/> under the names they have in this database: before a rename
+    /// runs (a new database passes the backfill before 008), the old one; after it, the new one,
+    /// never the view that may stand in for the old name.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> CurrentNamesAsync(MySqlConnection connection, CancellationToken cancellationToken)
+    {
+        var tables = (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'",
+            cancellationToken: cancellationToken))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. TenantOwnedTables.Select(table =>
+            Renamed.TryGetValue(table, out var renamed) && !tables.Contains(table) ? renamed : table)];
+    }
+
     /// <summary>Rows of each tenant-owned table that still have no tenant; empty when there are none.</summary>
     public static async Task<IReadOnlyDictionary<string, long>> CountUnassignedAsync(MySqlConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var table in TenantOwnedTables)
+        foreach (var table in await CurrentNamesAsync(connection, cancellationToken))
         {
             var count = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
                 $"SELECT COUNT(*) FROM `{table}` WHERE tenant_id IS NULL", cancellationToken: cancellationToken));
