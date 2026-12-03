@@ -51,6 +51,7 @@ public sealed record NewCar
     public string? Description { get; init; }
     public IReadOnlyList<string> Features { get; init; } = [];
     public bool IsFeatured { get; init; }
+    public string? HomeBranchId { get; init; }
 
     /// <summary>Express's slug: <c>`${brand}-${model}-${year}`.toLowerCase().replace(/[^a-z0-9]+/g, '-')</c>.</summary>
     public string Slug => CarSlug.From(Brand, Model, Year);
@@ -59,7 +60,8 @@ public sealed record NewCar
 /// <summary>
 /// The columns <c>PUT /admin/cars/:id</c> changes. Express writes each one with
 /// <c>COALESCE(value, column)</c>, so a field that is not sent (or is null) keeps its value.
-/// The VIN, slug and availability are not changed here.
+/// The VIN, slug and availability are not changed here. <see cref="HomeBranchId"/> is the
+/// exception (ADR 16): sent as null or <c>""</c> it clears the home branch.
 /// </summary>
 public sealed record CarChanges
 {
@@ -82,6 +84,7 @@ public sealed record CarChanges
     public FieldChange<string> Description { get; init; }
     public FieldChange<IReadOnlyList<string>> Features { get; init; }
     public FieldChange<bool> IsFeatured { get; init; }
+    public FieldChange<string?> HomeBranchId { get; init; }
 
     /// <summary>The changed columns and their values, in Express's column order.</summary>
     public IReadOnlyList<(string Column, object Value)> Columns()
@@ -110,6 +113,7 @@ public sealed record CarChanges
         }
 
         Add("is_featured", IsFeatured);
+        Add("home_branch_id", HomeBranchId);
         return columns;
 
         void Add<T>(string column, FieldChange<T> change)
@@ -131,6 +135,12 @@ public enum CarWriteStatus
     DuplicateSlug,
     DuplicateLicensePlate,
     DuplicateVin,
+
+    /// <summary>The home branch is not one of the company's (ADR 16).</summary>
+    BranchNotFound,
+
+    /// <summary>The home branch is closed; only an open branch can be chosen.</summary>
+    BranchClosed,
 }
 
 public sealed record CarWrite(CarWriteStatus Status, AdminCar? Car = null);
@@ -166,6 +176,7 @@ public static class CarSlug
 public static class AdminCarRequest
 {
     public const string UrlRequiredMessage = "URL is required";
+    public const string HomeBranchMessage = "home_branch_id must be a branch id";
 
     public static readonly IReadOnlyList<string> Categories = ["economy", "compact", "sedan", "suv", "luxury", "van", "sports"];
     public static readonly IReadOnlyList<string> Fuels = ["petrol", "diesel", "hybrid", "electric"];
@@ -210,6 +221,7 @@ public static class AdminCarRequest
             Description = reader.OptionalText("description", BodyReader.TextColumnBytes),
             Features = Features(reader, body) ?? [],
             IsFeatured = !reader.IsBlank("is_featured") && reader.Flag("is_featured"),
+            HomeBranchId = reader.IsBlank("home_branch_id") ? null : BranchId(reader, body),
         };
 
         return reader.Error is null ? (car, null) : (null, reader.Error);
@@ -246,6 +258,12 @@ public static class AdminCarRequest
         if (Features(reader, body) is { } features) changes = changes with { Features = new FieldChange<IReadOnlyList<string>>(true, features) };
         if (Given("is_featured")) changes = changes with { IsFeatured = reader.Flag("is_featured") };
 
+        // Unlike the fields above, a home branch sent as null or "" is cleared (ADR 16).
+        if (reader.Has("home_branch_id", out _))
+        {
+            changes = changes with { HomeBranchId = new FieldChange<string?>(true, reader.IsBlank("home_branch_id") ? null : BranchId(reader, body)) };
+        }
+
         return reader.Error is null ? (changes, null) : (null, reader.Error);
     }
 
@@ -266,6 +284,13 @@ public static class AdminCarRequest
         var altText = reader.OptionalText("alt_text", MaxAltTextLength);
         return reader.Error is null ? (new NewCarImage(url!, altText, reader.IsTruthy("is_primary")), null) : (null, reader.Error);
     }
+
+    /// <summary>A branch id: a UUID in text. Whether it is the company's branch is checked when written.</summary>
+    private static string? BranchId(BodyReader reader, JsonElement body) =>
+        body.GetProperty("home_branch_id") is { ValueKind: JsonValueKind.String } value
+            && value.GetString() is { Length: 36 } id && Guid.TryParse(id, out _)
+            ? id.ToLowerInvariant()
+            : reader.Fail<string>(HomeBranchMessage);
 
     private static int? Count(BodyReader reader, string key) =>
         reader.IsTruthy(key) ? reader.WholeNumber(key, 1, MaxCount) : null;

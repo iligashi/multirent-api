@@ -110,6 +110,8 @@ internal static class AdminCarEndpoints
         CarWriteStatus.DuplicateSlug => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this brand, model and year already exists"),
         CarWriteStatus.DuplicateLicensePlate => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this license plate already exists"),
         CarWriteStatus.DuplicateVin => ErrorHandling.Error(StatusCodes.Status409Conflict, "A car with this VIN already exists"),
+        CarWriteStatus.BranchNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, "home_branch_id must be a branch of this company"),
+        CarWriteStatus.BranchClosed => ErrorHandling.Error(StatusCodes.Status400BadRequest, "home_branch_id is a closed branch"),
         _ => Results.Json(new { car = result.Car }, statusCode: successStatus),
     };
 }

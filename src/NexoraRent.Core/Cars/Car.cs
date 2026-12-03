@@ -34,6 +34,9 @@ public record Car
     public bool IsAvailable { get; init; }
     public bool IsFeatured { get; init; }
     public int? SortOrder { get; init; }
+
+    /// <summary>The branch the car belongs to (ADR 16); null when it is not tied to one.</summary>
+    public string? HomeBranchId { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
 

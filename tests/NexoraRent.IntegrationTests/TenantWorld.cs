@@ -85,6 +85,8 @@ internal sealed class TenantWorld : IAsyncDisposable
               VALUES (@Car, @Tenant, 'Matrix', @Marker, 2024, @CarSlug, 'economy', 'petrol', 'manual', @Slug, 30.00, @Marker, true, true);
             INSERT INTO car_images (id, tenant_id, car_id, url, alt_text, is_primary) VALUES (@Image, @Tenant, @Car, '/uploads/matrix.webp', @Marker, true);
             INSERT INTO branches (id, tenant_id, name, city, is_active) VALUES (@Location, @Tenant, @Marker, 'Drenas', true);
+            UPDATE cars SET home_branch_id = @Location WHERE tenant_id = @Tenant AND id = @Car;
+            INSERT INTO brand_branches (tenant_id, brand_id, branch_id) VALUES (@Tenant, @Brand, @Location);
             INSERT INTO extras (id, tenant_id, name, price_per_day, is_active) VALUES (@Extra, @Tenant, @Marker, 4.00, true);
             INSERT INTO seasonal_pricing (id, tenant_id, car_id, name, start_date, end_date, multiplier)
               VALUES (@Season, @Tenant, @Car, @Marker, '2032-07-01', '2032-07-31', 1.10);

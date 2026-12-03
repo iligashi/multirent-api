@@ -18,14 +18,14 @@ internal static class CatalogEndpoints
     public static RouteGroupBuilder MapCatalogEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/branches", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { branches = await catalog.ListActiveBranchesAsync(tenant.Id, cancellationToken) }))
+                Results.Ok(new { branches = await catalog.ListActiveBranchesAsync(tenant.Id, tenant.BrandId, cancellationToken) }))
             .RequireStorefront()
             .WithTags("Catalog")
             .WithName("ListBranches");
 
         // The route and key before ADR 14, kept until every client reads /branches.
         api.MapGet("/locations", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { locations = await catalog.ListActiveBranchesAsync(tenant.Id, cancellationToken) }))
+                Results.Ok(new { locations = await catalog.ListActiveBranchesAsync(tenant.Id, tenant.BrandId, cancellationToken) }))
             .RequireStorefront()
             .WithTags("Catalog")
             .WithName("ListLocations");
@@ -53,7 +53,7 @@ internal static class CatalogEndpoints
 
         // Before ADR 14: the open branches under the old key.
         admin.MapGet("/locations", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { locations = await catalog.ListActiveBranchesAsync(tenant.Id, cancellationToken) }))
+                Results.Ok(new { locations = await catalog.ListActiveBranchesAsync(tenant.Id, brandId: null, cancellationToken) }))
             .RequirePermission(Permissions.ReservationsRead)
             .WithName("AdminListLocations");
         admin.MapGet("/extras", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>

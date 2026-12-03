@@ -40,4 +40,5 @@ scopes for staff (Phase 3) and a car's home branch build on it.
 
 - A new company adds its branches in the admin panel before its storefront can take bookings.
 - Deactivating a branch does not change existing bookings that use it.
-- Still to come: `cars.home_branch_id` (data ownership map) and staff branch scopes (Phase 3).
+- A car's home branch and the branches a brand offers came in [ADR 16](0016-car-and-brand-branches.md).
+  Still to come: staff branch scopes (Phase 3).

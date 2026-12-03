@@ -61,6 +61,7 @@ public static class DependencyInjection
         services.AddSingleton<MySqlConnectionFactory>();
         services.AddScoped<ICarRepository, CarRepository>();
         services.AddScoped<ICatalogRepository, CatalogRepository>();
+        services.AddScoped<IBrandBranchRepository, BrandBranchRepository>();
         services.AddScoped<IBlogRepository, BlogRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICustomerAccountRepository, CustomerAccountRepository>();

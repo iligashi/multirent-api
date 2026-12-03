@@ -10,12 +10,12 @@ public sealed class CatalogRepository(MySqlConnectionFactory connections) : ICat
 {
     private const string BranchColumns = "id, name, address, city, lat, lng, is_active";
 
-    public async Task<IReadOnlyList<Branch>> ListActiveBranchesAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Branch>> ListActiveBranchesAsync(string tenantId, string? brandId, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<Branch>(new CommandDefinition(
-            $"SELECT {BranchColumns} FROM branches WHERE tenant_id = @tenantId AND is_active = true ORDER BY name, id",
-            new { tenantId }, cancellationToken: cancellationToken));
+            $"SELECT {BranchColumns} FROM branches b WHERE b.tenant_id = @tenantId AND b.is_active = true AND {BrandOffers.Branch("b.tenant_id", "b.id")} ORDER BY b.name, b.id",
+            new { tenantId, brandId }, cancellationToken: cancellationToken));
         return rows.AsList();
     }
 

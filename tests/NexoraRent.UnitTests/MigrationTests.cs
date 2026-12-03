@@ -20,6 +20,7 @@ public class MigrationTests
                 "017_settings_unquote.sql",
                 "018_branches.sql",
                 "019_document_scans.sql",
+                "020_car_and_brand_branches.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));

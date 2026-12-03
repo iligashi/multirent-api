@@ -32,22 +32,27 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
         var id = Guid.NewGuid().ToString();
 
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (await HomeBranchProblemAsync(connection, tenantId, car.HomeBranchId, cancellationToken) is { } problem)
+        {
+            return new CarWrite(problem);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO cars (id, tenant_id, brand, model, year, slug, category, fuel, transmission, seats, doors,
                   horsepower, engine_cc, color, license_plate, vin, mileage, price_per_day, price_per_week,
-                  deposit, description, features, is_featured)
+                  deposit, description, features, is_featured, home_branch_id)
                 VALUES (@id, @tenantId, @Brand, @Model, @Year, @Slug, @Category, @Fuel, @Transmission, @Seats, @Doors,
                   @Horsepower, @EngineCc, @Color, @LicensePlate, @Vin, @Mileage, @PricePerDay, @PricePerWeek,
-                  @Deposit, @Description, @Features, @IsFeatured)
+                  @Deposit, @Description, @Features, @IsFeatured, @HomeBranchId)
                 """,
                 new
                 {
                     id, tenantId, car.Brand, car.Model, car.Year, car.Slug, car.Category, car.Fuel, car.Transmission, car.Seats, car.Doors,
                     car.Horsepower, car.EngineCc, car.Color, car.LicensePlate, car.Vin, car.Mileage, car.PricePerDay, car.PricePerWeek,
-                    car.Deposit, car.Description, car.Features, car.IsFeatured,
+                    car.Deposit, car.Description, car.Features, car.IsFeatured, car.HomeBranchId,
                 },
                 cancellationToken: cancellationToken));
         }
@@ -63,6 +68,18 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
     {
         ArgumentNullException.ThrowIfNull(changes);
         await using var connection = await connections.OpenAsync(cancellationToken);
+        if (await GetRowAsync(connection, tenantId, id, cancellationToken) is not { } current)
+        {
+            return new CarWrite(CarWriteStatus.NotFound);
+        }
+
+        // The admin form sends the home branch on every save: keeping one that has since closed is fine.
+        if (changes.HomeBranchId.IsSet
+            && !string.Equals(changes.HomeBranchId.Value, current.HomeBranchId, StringComparison.OrdinalIgnoreCase)
+            && await HomeBranchProblemAsync(connection, tenantId, changes.HomeBranchId.Value, cancellationToken) is { } problem)
+        {
+            return new CarWrite(problem);
+        }
 
         var columns = changes.Columns();
         if (columns.Count > 0)
@@ -93,8 +110,32 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
     public async Task<bool> ExistsAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+        return await ExistsAsync(connection, tenantId, id, cancellationToken);
+    }
+
+    private static async Task<bool> ExistsAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
+        await connection.ExecuteScalarAsync<int>(new CommandDefinition(
             "SELECT COUNT(*) FROM cars WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) > 0;
+
+    /// <summary>
+    /// Why a home branch cannot be set (ADR 16): not the company's, or closed. Null when it can,
+    /// or when it is being cleared. The composite foreign key refuses another company's branch too.
+    /// </summary>
+    private static async Task<CarWriteStatus?> HomeBranchProblemAsync(MySqlConnection connection, string tenantId, string? branchId, CancellationToken cancellationToken)
+    {
+        if (branchId is null)
+        {
+            return null;
+        }
+
+        var isActive = await connection.ExecuteScalarAsync<bool?>(new CommandDefinition(
+            "SELECT is_active FROM branches WHERE tenant_id = @tenantId AND id = @branchId", new { tenantId, branchId }, cancellationToken: cancellationToken));
+        return isActive switch
+        {
+            null => CarWriteStatus.BranchNotFound,
+            false => CarWriteStatus.BranchClosed,
+            true => null,
+        };
     }
 
     public async Task<bool> DeactivateAsync(string tenantId, string id, CancellationToken cancellationToken)

@@ -247,7 +247,6 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/auth/logout-all"] = "Ends only the caller's own sessions.",
         ["PUT /api/v1/auth/me"] = "Changes only the caller's own account.",
         ["GET /api/v1/auth/staff/access"] = "Lists only the caller's own memberships and platform roles: StaffAccessApiTests.",
-        ["POST /api/v1/admin/cars"] = "Creates a car of the caller's tenant; the body names no row.",
         ["POST /api/v1/admin/blog"] = "Creates a post of the caller's tenant; the body names no row.",
         ["POST /api/v1/admin/branches"] = "Creates a branch of the caller's tenant; the body names no row.",
         ["POST /api/v1/admin/maintenance/types"] = "Creates a type of the caller's tenant; the body names no row.",
@@ -316,6 +315,9 @@ internal static class CrossTenantMatrix
         Read("GET /api/v1/admin/branches", Actor.Staff),
         Hide("PUT /api/v1/admin/branches/{id}", Actor.Staff, (o, f) => $"{V1}/admin/branches/{f.Location}", (o, f) => Json("""{"name":"Matrix","is_active":true}""")),
         Read("GET /api/v1/admin/locations", Actor.Staff),
+        Read("GET /api/v1/admin/brands", Actor.Staff),
+        Hide("PUT /api/v1/admin/brands/{brandId}/branches", Actor.Staff, (o, f) => $"{V1}/admin/brands/{f.Brand}/branches", (o, f) => Json($$"""{"branch_ids":["{{f.Location}}"]}""")),
+        Refuse("PUT /api/v1/admin/brands/{brandId}/branches", Actor.Staff, (o, f) => Json($$"""{"branch_ids":["{{f.Location}}"]}"""), (o, f) => $"{V1}/admin/brands/{o.Brand}/branches", ownRows: true),
         Read("GET /api/v1/admin/extras", Actor.Staff),
         Hide("PUT /api/v1/admin/reviews/{id}/approve", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/approve"),
         Hide("PUT /api/v1/admin/reviews/{id}/reject", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/reject"),
@@ -395,6 +397,11 @@ internal static class CrossTenantMatrix
         // Admin: cars.
         Hide("GET /api/v1/admin/cars/{id}", Actor.Staff, (o, f) => $"{V1}/admin/cars/{f.Car}"),
         Hide("PUT /api/v1/admin/cars/{id}", Actor.Staff, (o, f) => $"{V1}/admin/cars/{f.Car}", (o, f) => Json("""{"color":"Red"}""")),
+        Refuse("PUT /api/v1/admin/cars/{id}", Actor.Staff, (o, f) => Json($$"""{"home_branch_id":"{{f.Location}}"}"""), (o, f) => $"{V1}/admin/cars/{o.Car}", ownRows: true),
+        Refuse("POST /api/v1/admin/cars", Actor.Staff, (o, f) => Json($$"""
+            {"brand":"Matrix","model":"Refused","year":2030,"category":"economy","fuel":"petrol","transmission":"manual",
+             "price_per_day":10,"home_branch_id":"{{f.Location}}"}
+            """)),
         Hide("DELETE /api/v1/admin/cars/{id}", Actor.Staff, (o, f) => $"{V1}/admin/cars/{f.Car}"),
         Hide("PATCH /api/v1/admin/cars/{id}/toggle", Actor.Staff, (o, f) => $"{V1}/admin/cars/{f.Car}/toggle"),
         Hide("POST /api/v1/admin/cars/{id}/images/url", Actor.Staff, (o, f) => $"{V1}/admin/cars/{f.Car}/images/url", (o, f) => Json("""{"url":"/uploads/matrix.webp"}""")),

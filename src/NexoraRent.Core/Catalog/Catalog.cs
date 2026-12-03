@@ -39,8 +39,11 @@ public sealed record Extra
 
 public interface ICatalogRepository
 {
-    /// <summary>Active branches, ordered by name: the ones a booking may use.</summary>
-    Task<IReadOnlyList<Branch>> ListActiveBranchesAsync(string tenantId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Active branches, ordered by name: the ones a booking may use. With a storefront brand, only
+    /// the ones it offers (ADR 16); null means every branch.
+    /// </summary>
+    Task<IReadOnlyList<Branch>> ListActiveBranchesAsync(string tenantId, string? brandId, CancellationToken cancellationToken);
 
     /// <summary>Every branch, active or not, ordered by name.</summary>
     Task<IReadOnlyList<Branch>> ListBranchesAsync(string tenantId, CancellationToken cancellationToken);
