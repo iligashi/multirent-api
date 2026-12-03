@@ -8,13 +8,36 @@ namespace NexoraRent.UnitTests;
 public class SupportSessionTests
 {
     [Fact]
-    public void A_read_session_has_every_read_permission_and_nothing_else()
+    public void A_read_session_has_every_read_permission_but_driver_documents_and_nothing_else()
     {
         var read = SupportSessions.PermissionsFor(SupportSessions.Read);
 
         Assert.Equal(
-            Permissions.All.Where(permission => permission.EndsWith(".read", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
+            Permissions.All
+                .Where(permission => permission.EndsWith(".read", StringComparison.Ordinal) && permission != Permissions.CustomerDocumentsRead)
+                .Order(StringComparer.Ordinal),
             read.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(Permissions.CustomerDocumentsRead, read);
+    }
+
+    [Fact]
+    public void A_write_session_can_see_and_record_driver_documents()
+    {
+        var write = SupportSessions.PermissionsFor(SupportSessions.Write);
+
+        Assert.Contains(Permissions.CustomerDocumentsRead, write);
+        Assert.Contains(Permissions.CustomerDocumentsManage, write);
+    }
+
+    [Fact]
+    public void Only_owners_and_administrators_see_driver_documents()
+    {
+        foreach (var permission in new[] { Permissions.CustomerDocumentsRead, Permissions.CustomerDocumentsManage })
+        {
+            Assert.Equal(
+                [TenantRoles.Administrator, TenantRoles.Owner],
+                RolePermissions.Roles.Where(role => RolePermissions.For([role]).Contains(permission)).Order(StringComparer.Ordinal));
+        }
     }
 
     [Fact]

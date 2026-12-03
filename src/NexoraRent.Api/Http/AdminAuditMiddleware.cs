@@ -28,8 +28,15 @@ internal sealed partial class AdminAuditMiddleware(
     private static readonly HashSet<string> Writes = new(StringComparer.Ordinal) { "POST", "PUT", "PATCH", "DELETE" };
 
     public static bool Applies(HttpContext context) =>
-        Writes.Contains(context.Request.Method)
+        (Writes.Contains(context.Request.Method) || AuditsReads(context))
         && (context.Request.Path.StartsWithSegments("/api/v1/admin") || context.Request.Path.StartsWithSegments("/api/v1/upload"));
+
+    /// <summary>
+    /// A route whose reads are recorded too (<see cref="AuditReadsExtensions.AuditReads{TBuilder}"/>):
+    /// driver documents, where who looked matters as much as who changed (ADR 12).
+    /// </summary>
+    private static bool AuditsReads(HttpContext context) =>
+        context.GetEndpoint()?.Metadata.GetMetadata<AuditReadsMetadata>() is not null;
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -156,4 +163,15 @@ internal sealed partial class AdminAuditMiddleware(
     // The ids Express replaces with ":id": UUIDs of versions 1-8 with the RFC 4122 variant.
     [GeneratedRegex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", RegexOptions.IgnoreCase)]
     private static partial Regex UuidPattern();
+}
+
+/// <summary>Marks a route whose successful reads are written to <c>admin_audit_log</c>.</summary>
+internal sealed class AuditReadsMetadata;
+
+internal static class AuditReadsExtensions
+{
+    /// <summary>Every successful request to the route, reads included, gets an <c>admin_audit_log</c> row before the response is sent.</summary>
+    public static TBuilder AuditReads<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new AuditReadsMetadata());
 }

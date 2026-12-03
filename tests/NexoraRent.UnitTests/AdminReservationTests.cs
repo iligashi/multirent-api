@@ -96,11 +96,20 @@ public class AdminReservationTests
     }
 
     [Fact]
-    public void A_staff_booking_may_be_pending_or_active()
+    public void A_staff_booking_may_be_pending()
     {
-        var (reservation, _) = ReservationRequest.ReadAdmin(Parse($$"""{{{Trip}},"customer_name":"Arta","status":"active"}"""));
+        var (reservation, _) = ReservationRequest.ReadAdmin(Parse($$"""{{{Trip}},"customer_name":"Arta","status":"pending"}"""));
 
-        Assert.Equal("active", reservation?.Status);
+        Assert.Equal("pending", reservation?.Status);
+    }
+
+    [Fact]
+    public void A_staff_booking_cannot_start_active_before_the_drivers_are_checked()
+    {
+        var (reservation, issues) = ReservationRequest.ReadAdmin(Parse($$"""{{{Trip}},"customer_name":"Arta","status":"active"}"""));
+
+        Assert.Null(reservation);
+        Assert.Equal(["status"], issues.Select(i => i.Field));
     }
 
     [Fact]
@@ -120,7 +129,7 @@ public class AdminReservationTests
             $$"""{{{Trip}},"customer_name":"Arta","status":"completed","extras":[{"extra_id":"{{Id}}"},{"extra_id":"{{Id}}"}]}"""));
 
         var issue = Assert.Single(issues);
-        Assert.Equal(("status", "Invalid option: expected one of \"pending\"|\"confirmed\"|\"active\""), (issue.Field, issue.Message));
+        Assert.Equal(("status", "Invalid option: expected one of \"pending\"|\"confirmed\""), (issue.Field, issue.Message));
     }
 
     private static JsonElement Parse(string json) => JsonElement.Parse(json);

@@ -95,6 +95,12 @@ public class AdminReservationApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal("Reservation not found", await ErrorAsync(missing));
 
+        // Keys go only to checked drivers (ADR 12).
+        var notCleared = await SendAsync(HttpMethod.Put, $"/api/v1/admin/reservations/{id}/status", Staff, """{"status":"active"}""");
+        Assert.Equal(HttpStatusCode.Conflict, notCleared.StatusCode);
+        Assert.Equal("Drivers are not cleared for pick-up: no_primary_driver", await ErrorAsync(notCleared));
+        await AddClearedDriverAsync(id);
+
         var changed = (await ReadAsync(await SendAsync(HttpMethod.Put, $"/api/v1/admin/reservations/{id}/status", Staff, """{"status":"active","admin_notes":"Keys handed over"}""")))
             .GetProperty("reservation");
         Assert.Equal("active", changed.GetProperty("status").GetString());
@@ -140,6 +146,7 @@ public class AdminReservationApiTests(ApiFixture api)
     {
         var userId = await CreateCustomerAsync();
         var id = await InsertBookingAsync(TestData.GolfId, userId, "2032-05-10 10:00:00", "2032-05-12 10:00:00", "active", 123.45m);
+        await AddClearedDriverAsync(id);
 
         foreach (var status in new[] { "completed", "active", "completed", "completed" })
         {
@@ -246,6 +253,20 @@ public class AdminReservationApiTests(ApiFixture api)
 
     private static string Booking(string carId, string pickup, string dropoff, string more) =>
         $$"""{"car_id":"{{carId}}","pickup_location":"{{TestData.DrenasId}}","dropoff_location":"{{TestData.AirportId}}","pickup_date":"{{pickup}}","dropoff_date":"{{dropoff}}",{{more}}}""";
+
+    /// <summary>A primary driver who passes every pick-up rule for a rental in 2032.</summary>
+    private async Task AddClearedDriverAsync(string reservationId)
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        await db.ExecuteAsync("""
+            INSERT INTO rental_drivers (id, tenant_id, reservation_id, is_primary, full_name, date_of_birth, licence_number, licence_country,
+              licence_categories, licence_issued_on, licence_expires_on, id_document_type, id_document_number, id_document_expires_on,
+              check_result, check_failures, checked_at)
+            SELECT UUID(), tenant_id, id, TRUE, 'Arta Krasniqi', '1990-04-02', 'KS-123456', 'XK',
+              'B', '2010-05-01', '2040-05-01', 'kosovo_id', 'ID-998877', '2040-05-01', 'passed', JSON_ARRAY(), UTC_TIMESTAMP()
+            FROM reservations WHERE id = @reservationId
+            """, new { reservationId });
+    }
 
     private async Task<string> BookAsync(string carId, string pickup, string dropoff, string status, string phone = "+38349000000", bool extras = false)
     {

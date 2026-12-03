@@ -50,6 +50,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             Location = New(),
             Extra = New(),
             Reservation = New(),
+            Driver = New(),
             CompletedReservation = New(),
             Review = New(),
             Blog = New(),
@@ -94,6 +95,11 @@ internal sealed class TenantWorld : IAsyncDisposable
                 CURRENT_DATE + INTERVAL 1 DAY + INTERVAL 10 HOUR, CURRENT_DATE + INTERVAL 3 DAY + INTERVAL 10 HOUR, 'confirmed', 2, 30.00, 60.00, @Marker),
                 (@CompletedReservation, @Tenant, @CompletedNo, @Customer, @Car, @Location, @Location,
                 CURRENT_DATE - INTERVAL 5 DAY + INTERVAL 10 HOUR, CURRENT_DATE - INTERVAL 3 DAY + INTERVAL 10 HOUR, 'completed', 2, 30.00, 60.00, @Marker);
+            INSERT INTO rental_drivers (id, tenant_id, reservation_id, is_primary, full_name, date_of_birth, licence_number, licence_country,
+                licence_categories, licence_issued_on, licence_expires_on, id_document_type, id_document_number, id_document_expires_on,
+                check_result, check_failures, checked_at)
+              VALUES (@Driver, @Tenant, @CompletedReservation, FALSE, @Marker, '1990-04-02', @Slug, 'XK',
+                'B', '2010-05-01', '2040-05-01', 'passport', @Slug, '2040-05-01', 'passed', JSON_ARRAY(), UTC_TIMESTAMP());
             INSERT INTO reservation_extras (id, tenant_id, reservation_id, extra_id, quantity, price) VALUES (@ReservationExtra, @Tenant, @Reservation, @Extra, 1, 8.00);
             INSERT INTO reviews (id, tenant_id, customer_account_id, reservation_id, rating, comment, is_approved)
               VALUES (@Review, @Tenant, @Customer, @CompletedReservation, 5, @Marker, true);
@@ -127,7 +133,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             new
             {
                 ids.Tenant, ids.Marker, ids.Host, ids.Owner, ids.Customer, ids.CustomerEmail, ids.Car, ids.CarSlug, ids.Image,
-                ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
+                ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Driver, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
                 ids.Expense, ids.MaintenanceType, ids.MaintenanceRecord, ids.LoyaltyAccount, ids.Reward, ids.Template, ids.Rule, ids.Delivery,
                 Slug = $"matrix-{tag}",
                 MarkerJson = $"\"{ids.Marker}\"",
@@ -227,6 +233,9 @@ internal sealed record TenantIds
     public string Location { get; init; } = "";
     public string Extra { get; init; } = "";
     public string Reservation { get; init; } = "";
+
+    /// <summary>An additional driver of <see cref="CompletedReservation"/>, with documents.</summary>
+    public string Driver { get; init; } = "";
     public string CompletedReservation { get; init; } = "";
     public string Review { get; init; } = "";
     public string Blog { get; init; } = "";

@@ -429,6 +429,20 @@ internal static class CrossTenantMatrix
         Hide("PUT /api/v1/admin/reservations/{id}/extend", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/extend", (o, f) => Json("""{"extra_days":1}""")),
         Hide("GET /api/v1/admin/reservations/{id}/invoice", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/invoice"),
 
+        // Admin: rental drivers (ADR 12).
+        Hide("GET /api/v1/admin/reservations/{reservationId}/drivers", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/drivers"),
+        Hide("POST /api/v1/admin/reservations/{reservationId}/drivers", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/drivers", (o, f) => DriverBody()),
+        Hide("PUT /api/v1/admin/reservations/{reservationId}/drivers/{driverId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/reservations/{f.CompletedReservation}/drivers/{f.Driver}", (o, f) => DriverBody()),
+        Hide("PUT /api/v1/admin/reservations/{reservationId}/drivers/{driverId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/reservations/{o.CompletedReservation}/drivers/{f.Driver}", (o, f) => DriverBody()),
+        Hide("DELETE /api/v1/admin/reservations/{reservationId}/drivers/{driverId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/reservations/{o.CompletedReservation}/drivers/{f.Driver}"),
+        Hide("DELETE /api/v1/admin/reservations/{reservationId}/drivers/{driverId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/reservations/{f.CompletedReservation}/drivers/{f.Driver}"),
+        Hide("PUT /api/v1/admin/reservations/{reservationId}/drivers/{driverId}/retention-hold", Actor.Staff,
+            (o, f) => $"{V1}/admin/reservations/{o.CompletedReservation}/drivers/{f.Driver}/retention-hold", (o, f) => Json("""{"retention_hold":true}""")),
+
         // Admin: overview, customers, messages, settings.
         Read("GET /api/v1/admin/dashboard", Actor.Staff),
         Read("GET /api/v1/admin/revenue", Actor.Staff),
@@ -457,6 +471,12 @@ internal static class CrossTenantMatrix
         };
 
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private static StringContent DriverBody() => Json("""
+        {"is_primary":false,"full_name":"Matrix","date_of_birth":"1990-04-02","licence_number":"MX-1","licence_country":"XK",
+         "licence_categories":"B","licence_issued_on":"2010-05-01","licence_expires_on":"2040-05-01",
+         "id_document_type":"passport","id_document_number":"MX-2","id_document_expires_on":"2040-05-01"}
+        """);
 
     private static StringContent StoreBooking(string car, string pickup, string dropoff, string? extra = null) => Json($$"""
         {"car_id":"{{car}}","pickup_location":"{{pickup}}","dropoff_location":"{{dropoff}}",

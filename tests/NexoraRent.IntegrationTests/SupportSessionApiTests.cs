@@ -203,6 +203,40 @@ public class SupportSessionApiTests(ApiFixture api)
         }
     }
 
+    [Fact]
+    public async Task Driver_documents_are_hidden_from_a_read_session_and_open_to_a_write_session()
+    {
+        await using var world = await TenantWorld.CreateAsync(api);
+        await using var db = await api.OpenDatabaseAsync();
+        var reader = await CreateUserAsync(db, PlatformRoles.Sre);
+        var writer = await CreateUserAsync(db, PlatformRoles.Security);
+        try
+        {
+            var a = world.Ids;
+            var drivers = $"/api/v1/admin/reservations/{a.Reservation}/drivers";
+
+            var readSession = (await JsonAsync(await OpenAsync(TestData.MfaToken(reader), a.Tenant, new { reason = "Look at the booking" })))
+                .GetProperty("support_session").GetProperty("id").GetString()!;
+            Assert.Equal(HttpStatusCode.OK, (await AdminAsync(TestData.MfaToken(reader), $"/api/v1/admin/reservations/{a.Reservation}/invoice", session: readSession)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await AdminAsync(TestData.MfaToken(reader), drivers, session: readSession)).StatusCode);
+
+            var writeSession = (await JsonAsync(await OpenAsync(TestData.MfaToken(writer), a.Tenant, new { reason = "Check the driver's licence", mode = "write" })))
+                .GetProperty("support_session").GetProperty("id").GetString()!;
+            Assert.Equal(HttpStatusCode.OK, (await AdminAsync(TestData.MfaToken(writer), drivers, session: writeSession)).StatusCode);
+
+            // The view is on the company's own audit log, marked with the session.
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM admin_audit_log WHERE tenant_id = @Tenant AND method = 'GET' AND support_session_id = @writeSession AND path LIKE '%/drivers'",
+                new { a.Tenant, writeSession }));
+        }
+        finally
+        {
+            await DeleteUserAsync(db, reader);
+            await DeleteUserAsync(db, writer);
+            await DeleteTenantEventsAsync(db, world.Ids.Tenant);
+        }
+    }
+
     private Task<HttpResponseMessage> OpenAsync(string token, string tenantId, object body) =>
         SendAsync(HttpMethod.Post, $"/api/v1/platform/companies/{tenantId}/support-sessions", token, body);
 
