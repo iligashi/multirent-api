@@ -111,6 +111,14 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    `BookingConcurrencyApiTests` cover the burst, retries, expiry and turnaround. Admin screens:
    the settings page (turnaround), the reservations list and detail (expired, hold time).
    Customer expiry notices wait for the outbox (blueprint ADR-0010).
+4. **Branches:** done ([ADR 14](../adr/0014-branches.md)). `locations` became `branches`
+   (migration 018; a `locations` view covers the deploy window until a contract migration drops
+   it). Staff with `settings.manage` add, change, close and reopen branches at
+   `/admin/branches`; there is no delete, and a closed branch takes no new bookings. Names are
+   unique per company. `GET /branches` and `GET /admin/branches` replace `/locations`, which
+   stays as an alias until every client has moved. `BranchApiTests` and the matrix cover it.
+   Admin screen: Branches. Still to come: `cars.home_branch_id` and which branches a brand
+   offers (`brand_branches`, data ownership map).
 
 ## Decisions
 
@@ -129,6 +137,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [11](../adr/0011-per-brand-pricing.md) | Per-brand car prices from the storefront host | §19 Q1 | accepted |
 | [12](../adr/0012-rental-drivers-and-documents.md) | Rental drivers, document checks before pick-up, audited reads, one-year retention | §19 | accepted |
 | [13](../adr/0013-booking-concurrency.md) | Per-car lock, one occupancy rule, 24-hour pending holds, idempotent booking requests, per-company turnaround | ADR-0006 | accepted |
+| [14](../adr/0014-branches.md) | `locations` become company-managed `branches`; closed, never deleted | data ownership map | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2), jobs and outbox (0010, Phase 2), audit and
