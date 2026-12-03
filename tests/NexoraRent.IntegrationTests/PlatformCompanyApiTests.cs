@@ -222,13 +222,59 @@ public class PlatformCompanyApiTests(ApiFixture api)
 
             var invite = $"/api/v1/platform/companies/{nobody}/owner-invitation";
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, invite, TestData.MfaToken(sales), new { email = "a@example.test" })).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Post, invite, TestData.MfaToken(support), new { email = "a@example.test" })).StatusCode);
+            // Support may not invite owners: an owner invitation is a way into the company without a support session.
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, invite, TestData.MfaToken(support), new { email = "a@example.test" })).StatusCode);
         }
         finally
         {
             await DeleteUserAsync(db, sales);
             await DeleteUserAsync(db, support);
             await DeleteUserAsync(db, auditor);
+        }
+    }
+
+    [Fact]
+    public async Task Platform_staff_are_never_made_a_companys_owner()
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        var platformUser = await CreateUserAsync(db);
+        var support = await CreateUserAsync(db);
+        var later = await CreateUserAsync(db);
+        var slug = $"co-{Guid.NewGuid():N}"[..20];
+        string? tenantId = null;
+        try
+        {
+            await GrantAsync(db, platformUser, PlatformRoles.Owner);
+            await GrantAsync(db, support, PlatformRoles.Support);
+            var platform = TestData.MfaToken(platformUser);
+            var emailOf = async (string id) => await db.ExecuteScalarAsync<string>("SELECT email FROM users WHERE id = @id", new { id });
+
+            // Not as the owner of a new company, and not as a new owner of an existing one: not even oneself.
+            Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(HttpMethod.Post, "/api/v1/platform/companies", platform,
+                new { name = "Staff Owned", slug, owner_email = await emailOf(support) })).StatusCode);
+            var created = await JsonAsync(await SendAsync(HttpMethod.Post, "/api/v1/platform/companies", platform,
+                new { name = "Staff Owned", slug, owner_email = await emailOf(later) }));
+            tenantId = created.GetProperty("company").GetProperty("id").GetString()!;
+            var token = created.GetProperty("owner_invitation").GetProperty("token").GetString()!;
+            foreach (var staff in new[] { support, platformUser })
+            {
+                Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(HttpMethod.Post, $"/api/v1/platform/companies/{tenantId}/owner-invitation",
+                    platform, new { email = await emailOf(staff) })).StatusCode);
+            }
+
+            // Someone given a platform role after the invitation was sent cannot accept it either.
+            await GrantAsync(db, later, PlatformRoles.Support);
+            Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/invitations/accept", null,
+                new { token, password = Password })).StatusCode);
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id = @tenantId", new { tenantId }));
+        }
+        finally
+        {
+            await DeleteCompanyAsync(db, tenantId, ownerEmail: null);
+            await DeleteUserAsync(db, later);
+            await DeleteUserAsync(db, support);
+            await DeleteUserAsync(db, platformUser);
         }
     }
 

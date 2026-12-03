@@ -100,15 +100,15 @@ public sealed record CompanySummary(
 /// <summary>Who did a platform action and why, for its <c>platform_audit_events</c> row.</summary>
 public sealed record PlatformActor(string UserId, string? RequestId);
 
-public enum CompanyCreateStatus { Created, SlugTaken }
+public enum CompanyCreateStatus { Created, SlugTaken, OwnerIsPlatformStaff }
 
 public sealed record CompanyCreate(CompanyCreateStatus Status, string? TenantId = null);
 
-public enum CompanyChangeStatus { Changed, NotFound, WrongStatus, SlugMismatch }
+public enum CompanyChangeStatus { Changed, NotFound, WrongStatus, SlugMismatch, OwnerIsPlatformStaff }
 
 public sealed record CompanyChange(CompanyChangeStatus Status, string? CurrentStatus = null);
 
-public enum InvitationAcceptStatus { Accepted, Invalid, WrongPassword, DetailsRequired }
+public enum InvitationAcceptStatus { Accepted, Invalid, WrongPassword, DetailsRequired, PlatformStaff }
 
 public sealed record InvitationAccept(InvitationAcceptStatus Status, string? TenantId = null, string? TenantSlug = null, string? TenantName = null);
 

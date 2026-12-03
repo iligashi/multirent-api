@@ -79,6 +79,58 @@ public class AdminBlogApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_post_stored_before_sanitizing_is_served_clean()
+    {
+        var id = Guid.NewGuid().ToString();
+        await using var db = await api.OpenDatabaseAsync();
+        await db.ExecuteAsync(
+            "INSERT INTO blog_posts (id, tenant_id, title, slug, content, author_id, is_published, published_at) "
+            + "VALUES (@id, @tenantId, 'Legacy', @slug, @content, @author, true, NOW())",
+            new { id, tenantId = TestData.TenantId, slug = $"legacy-{id[..8]}", content = "<p>Old</p><img src=x onerror=\"alert(1)\">", author = TestData.OwnerId });
+        try
+        {
+            var listed = (await ReadAsync(await SendAsync(HttpMethod.Get, "/api/v1/admin/blog", Owner))).GetProperty("posts")
+                .EnumerateArray().Single(p => p.GetProperty("id").GetString() == id);
+            var content = listed.GetProperty("content").GetString()!;
+            Assert.Contains("<p>Old</p>", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("onerror", content, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DELETE FROM blog_posts WHERE id = @id", new { id });
+        }
+    }
+
+    [Fact]
+    public async Task Post_content_keeps_its_formatting_but_loses_scripts_on_create_and_on_edit()
+    {
+        var title = $"Script {Guid.NewGuid():N}";
+        var payload = "<p>Hi</p><img src=x onerror=\"fetch('/api/v1/auth/staff/refresh')\"><script>alert(1)</script>";
+        var created = await SendAsync(HttpMethod.Post, "/api/v1/admin/blog", Owner,
+            JsonSerializer.Serialize(new { title, content = payload, is_published = true }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var post = (await ReadAsync(created)).GetProperty("post");
+        var id = post.GetProperty("id").GetString()!;
+        try
+        {
+            var stored = post.GetProperty("content").GetString()!;
+            Assert.Contains("<p>Hi</p>", stored, StringComparison.Ordinal);
+            Assert.DoesNotContain("onerror", stored, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("<script", stored, StringComparison.OrdinalIgnoreCase);
+
+            var edited = (await ReadAsync(await SendAsync(HttpMethod.Put, $"/api/v1/admin/blog/{id}", Owner,
+                JsonSerializer.Serialize(new { content = "<a href=\"javascript:alert(1)\">x</a><b>kept</b>" })))).GetProperty("post");
+            var content = edited.GetProperty("content").GetString()!;
+            Assert.DoesNotContain("javascript:", content, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("<b>kept</b>", content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await SendAsync(HttpMethod.Delete, $"/api/v1/admin/blog/{id}", Owner);
+        }
+    }
+
+    [Fact]
     public async Task Bad_bodies_are_400s_missing_posts_404s_and_a_taken_slug_409()
     {
         var bad = await SendAsync(HttpMethod.Post, "/api/v1/admin/blog", Owner, """{"title":"No content"}""");

@@ -68,6 +68,11 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (await IsPlatformStaffAsync(connection, transaction, company.OwnerEmail, cancellationToken))
+        {
+            return new CompanyCreate(CompanyCreateStatus.OwnerIsPlatformStaff);
+        }
+
         try
         {
             await connection.ExecuteAsync(new CommandDefinition("""
@@ -123,6 +128,11 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
         if (tenant.Status == TenantStatuses.Closed)
         {
             return new CompanyChange(CompanyChangeStatus.WrongStatus, tenant.Status);
+        }
+
+        if (await IsPlatformStaffAsync(connection, transaction, email, cancellationToken))
+        {
+            return new CompanyChange(CompanyChangeStatus.OwnerIsPlatformStaff, tenant.Status);
         }
 
         var revoked = await RevokeOpenInvitationsAsync(connection, transaction, tenantId, cancellationToken);
@@ -196,6 +206,12 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
             "SELECT id, password_hash FROM users WHERE email = @Email FOR UPDATE",
             new { invitation.Email }, transaction, cancellationToken: cancellationToken));
 
+        // Checked again here: the account may have been given a platform role since it was invited.
+        if (await IsPlatformStaffAsync(connection, transaction, invitation.Email, cancellationToken))
+        {
+            return new InvitationAccept(InvitationAcceptStatus.PlatformStaff);
+        }
+
         string userId;
         if (user is not null)
         {
@@ -250,6 +266,19 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
         await transaction.CommitAsync(cancellationToken);
         return new InvitationAccept(InvitationAcceptStatus.Accepted, invitation.TenantId, invitation.TenantSlug, invitation.TenantName);
     }
+
+    /// <summary>
+    /// True when <paramref name="email"/> is the account of someone with a platform role. Platform
+    /// staff reach a company only through support sessions (ADR 9), which are time-limited, audited
+    /// and keep read mode away from documents; owning the company would skip all of that, so they
+    /// are never invited as its owner (security review, December 2026).
+    /// </summary>
+    private static async Task<bool> IsPlatformStaffAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string email, CancellationToken cancellationToken) =>
+        await connection.ExecuteScalarAsync<bool>(new CommandDefinition("""
+            SELECT EXISTS (
+              SELECT 1 FROM users u JOIN platform_staff_assignments a ON a.user_id = u.id WHERE u.email = @email)
+            """, new { email }, transaction, cancellationToken: cancellationToken));
 
     private static async Task<TenantRow?> LockTenantAsync(MySqlConnection connection, MySqlTransaction transaction, string tenantId, CancellationToken cancellationToken) =>
         await connection.QuerySingleOrDefaultAsync<TenantRow>(new CommandDefinition(

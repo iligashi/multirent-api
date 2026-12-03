@@ -35,7 +35,7 @@ What they may do on the platform comes only from their
 | `platform.tenants.create` | create a company in `trial` |
 | `platform.tenants.status` | activate, suspend, reopen a company |
 | `platform.tenants.close` | close a company (final) |
-| `platform.tenants.invite_owner` | invite or re-invite a company's owner |
+| `platform.tenants.invite_owner` | invite or re-invite a company's owner (never a platform staff account) |
 | `platform.staff.grant` | grant and revoke platform roles |
 | `platform.audit.read` | read `platform_audit_events` |
 | `platform.support.read` | open a read-only support session |
@@ -47,10 +47,16 @@ What they may do on the platform comes only from their
 | `platform_security` | P1 | tenants.read, tenants.status, audit.read, support.read, support.write |
 | `platform_sre` | P1 | tenants.read, audit.read, support.read |
 | `platform_billing` | P1 | tenants.read (billing arrives in Phase 4) |
-| `platform_support` | P2 | tenants.read, tenants.invite_owner, support.read |
+| `platform_support` | P2 | tenants.read, support.read |
 | `platform_sales` | P2 | tenants.read, tenants.create |
 | `platform_auditor` | P2 | tenants.read, audit.read |
 
+- **Owner invitations never reach platform staff** (security review, December 2026). An
+  invitation is accepted into a permanent `tenant_owner` membership, which is exactly the
+  per-tenant membership rejected below: no session, no time limit, documents readable. So a
+  company cannot be created for, or an owner invitation sent to, an account with a platform
+  role, and an invitation is refused at acceptance if its account gained a role since. Support
+  lost `tenants.invite_owner`: with it, a P2 role could invite itself into any company.
 - **Bootstrap.** The first `platform_owner` is granted by a CLI command of the API
   (`grant-platform-owner <email>`, beside `migrate` and `seed`), run by someone with database
   access. It grants only to an existing user with an active membership in an open company,

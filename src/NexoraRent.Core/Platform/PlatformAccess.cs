@@ -44,7 +44,9 @@ public static class PlatformRoles
 
         // Billing arrives in Phase 4.
         [Billing] = Set(PlatformPermissions.TenantsRead),
-        [Support] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.TenantsInviteOwner, PlatformPermissions.SupportRead),
+        // Not tenants.invite_owner: an owner invitation is a permanent way into the company, with
+        // none of a support session's limits (security review, December 2026).
+        [Support] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.SupportRead),
         [Sales] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.TenantsCreate),
         [Auditor] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.AuditRead),
     };

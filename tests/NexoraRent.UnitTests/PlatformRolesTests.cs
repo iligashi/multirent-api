@@ -11,7 +11,7 @@ public class PlatformRolesTests
         { PlatformRoles.Security, [PlatformPermissions.TenantsRead, PlatformPermissions.TenantsStatus, PlatformPermissions.AuditRead, PlatformPermissions.SupportRead, PlatformPermissions.SupportWrite] },
         { PlatformRoles.Sre, [PlatformPermissions.TenantsRead, PlatformPermissions.AuditRead, PlatformPermissions.SupportRead] },
         { PlatformRoles.Billing, [PlatformPermissions.TenantsRead] },
-        { PlatformRoles.Support, [PlatformPermissions.TenantsRead, PlatformPermissions.TenantsInviteOwner, PlatformPermissions.SupportRead] },
+        { PlatformRoles.Support, [PlatformPermissions.TenantsRead, PlatformPermissions.SupportRead] },
         { PlatformRoles.Sales, [PlatformPermissions.TenantsRead, PlatformPermissions.TenantsCreate] },
         { PlatformRoles.Auditor, [PlatformPermissions.TenantsRead, PlatformPermissions.AuditRead] },
     };
