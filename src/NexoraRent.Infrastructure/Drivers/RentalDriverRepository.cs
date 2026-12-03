@@ -24,8 +24,10 @@ public sealed class RentalDriverRepository(MySqlConnectionFactory connections, T
         LEFT JOIN users u ON u.id = d.checked_by
         """;
 
-    // Closed rentals: what the retention clock starts from (ADR 12).
-    private static readonly string[] ClosedStatuses = ["completed", "cancelled", "rejected"];
+    // The retention clock (ADR 12) starts when a rental closes: a completed one at its return, a
+    // cancelled or rejected one when it was closed, however far off its planned dates were.
+    // updated_at stands in for the close time; it can only be later, so nothing goes early.
+    private static readonly string[] NeverRanStatuses = ["cancelled", "rejected"];
 
     public async Task<RentalDrivers?> ListAsync(string tenantId, string reservationId, CancellationToken cancellationToken)
     {
@@ -90,9 +92,10 @@ public sealed class RentalDriverRepository(MySqlConnectionFactory connections, T
                 d.id_document_type = NULL, d.id_document_number = NULL, d.id_document_expires_on = NULL,
                 d.purged_at = UTC_TIMESTAMP()
             WHERE d.purged_at IS NULL AND d.retention_hold = FALSE
-              AND r.status IN @closed AND r.dropoff_date < @closedBefore AND r.updated_at < @closedBefore
+              AND r.updated_at < @closedBefore
+              AND (r.status IN @neverRan OR (r.status = 'completed' AND r.dropoff_date < @closedBefore))
             """,
-            new { closed = ClosedStatuses, closedBefore }, cancellationToken: cancellationToken));
+            new { neverRan = NeverRanStatuses, closedBefore }, cancellationToken: cancellationToken));
     }
 
     private async Task<DriverWrite> SaveAsync(

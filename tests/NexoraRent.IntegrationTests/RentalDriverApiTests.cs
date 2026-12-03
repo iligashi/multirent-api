@@ -171,6 +171,33 @@ public class RentalDriverApiTests(ApiFixture api)
         Assert.Equal("documents_removed", refill.Body.GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task A_cancelled_rental_counts_from_when_it_closed_not_from_its_planned_return()
+    {
+        await using var world = await TenantWorld.CreateAsync(api);
+        var ids = world.Ids;
+        var drivers = $"/api/v1/admin/reservations/{ids.Reservation}/drivers";
+        var (_, added) = await SendAsync(HttpMethod.Post, drivers, ids.Owner, Driver(isPrimary: true, bornYearsAgo: 30, licenceYears: 5));
+        var driverId = added.GetProperty("driver").GetProperty("id").GetString()!;
+        await using (var db = await api.OpenDatabaseAsync())
+        {
+            await db.ExecuteAsync(
+                "UPDATE reservations SET status = 'cancelled' WHERE tenant_id = @Tenant AND id = @Reservation", new { ids.Tenant, ids.Reservation });
+        }
+
+        // The planned return is three days away, after the cut-off; the cancellation is before it.
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<IRentalDriverRepository>();
+            await repository.PurgeExpiredAsync(DateTime.UtcNow.AddDays(1), Cancel);
+        }
+
+        var (_, list) = await SendAsync(HttpMethod.Get, drivers, ids.Owner);
+        var driver = list.GetProperty("drivers").EnumerateArray().Single(d => d.GetProperty("id").GetString() == driverId);
+        Assert.Equal(JsonValueKind.Null, driver.GetProperty("licence_number").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, driver.GetProperty("purged_at").ValueKind);
+    }
+
     private static Dictionary<string, object> Driver(bool isPrimary, int bornYearsAgo, int licenceYears, DateTime? licenceExpires = null)
     {
         var today = DateTime.UtcNow.Date;
