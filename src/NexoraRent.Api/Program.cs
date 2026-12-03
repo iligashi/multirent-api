@@ -28,6 +28,8 @@ builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection("Da
 builder.Services.PostConfigure<DatabaseOptions>(options => LegacyEnvironment.ApplyDatabase(builder.Configuration, options));
 builder.Services.Configure<ImageStorageOptions>(builder.Configuration.GetSection("ImageStorage"));
 builder.Services.PostConfigure<ImageStorageOptions>(options => LegacyEnvironment.ApplyImageStorage(builder.Configuration, builder.Environment, options));
+builder.Services.Configure<DocumentStorageOptions>(builder.Configuration.GetSection("DocumentStorage"));
+builder.Services.PostConfigure<DocumentStorageOptions>(options => LegacyEnvironment.ApplyDocumentStorage(builder.Configuration, builder.Environment, options));
 builder.Services.AddSingleton<UploadGate>();
 builder.Services.AddHostedService<DriverDocumentRetention>();
 builder.Services.AddHostedService<BookingHoldExpiry>();
@@ -70,6 +72,11 @@ if (imageStorage.Problems() is { Count: > 0 } storageProblems)
     throw new InvalidOperationException($"Invalid object storage settings: {string.Join("; ", storageProblems)}");
 }
 
+if (app.Services.GetRequiredService<IOptions<DocumentStorageOptions>>().Value.Problems(imageStorage) is { Count: > 0 } documentProblems)
+{
+    throw new InvalidOperationException($"Invalid document storage settings: {string.Join("; ", documentProblems)}");
+}
+
 if (app.Environment.IsProduction())
 {
     app.UseForwardedHeaders();
@@ -110,6 +117,7 @@ v1.MapAdminExpenseEndpoints();
 v1.MapAdminMaintenanceEndpoints();
 v1.MapAdminCarEndpoints();
 v1.MapAdminDriverEndpoints();
+v1.MapAdminDocumentScanEndpoints();
 v1.MapAdminBlogEndpoints();
 v1.MapAdminDeliveryEndpoints();
 v1.MapAdminReservationEndpoints();

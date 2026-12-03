@@ -22,17 +22,27 @@ internal static class ImageForm
     public static async Task<(List<byte[]> Files, IResult? Error)> ReadAsync(
         HttpRequest request, string field, int maxCount, CancellationToken cancellationToken)
     {
+        var (files, _, error) = await ReadAsync(request, field, maxCount, FormLimits.Images, cancellationToken);
+        return (files, error);
+    }
+
+    /// <summary>As above with other limits, also returning the text fields (the last value of each name).</summary>
+    public static async Task<(List<byte[]> Files, Dictionary<string, string> Fields, IResult? Error)> ReadAsync(
+        HttpRequest request, string field, int maxCount, FormLimits limits, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
         var files = new List<byte[]>();
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var contentType)
             || !contentType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
         {
-            return (files, null);
+            return (files, values, null);
         }
 
         var boundary = HeaderUtilities.RemoveQuotes(contentType.Boundary).Value;
         if (string.IsNullOrEmpty(boundary) || boundary.Length > MaxBoundaryLength)
         {
-            return (files, Error(StatusCodes.Status400BadRequest, "Multipart: Boundary not found"));
+            return (files, values, Error(StatusCodes.Status400BadRequest, "Multipart: Boundary not found"));
         }
 
         var reader = new MultipartReader(boundary, request.Body) { HeadersLengthLimit = 16 * 1024 };
@@ -41,9 +51,9 @@ internal static class ImageForm
         {
             while (await reader.ReadNextSectionAsync(cancellationToken) is { } section)
             {
-                if (++parts > ImageUploadRules.MaxParts)
+                if (++parts > limits.MaxParts)
                 {
-                    return (files, Error(StatusCodes.Status400BadRequest, "Too many parts"));
+                    return (files, values, Error(StatusCodes.Status400BadRequest, "Too many parts"));
                 }
 
                 // Not IsFormDisposition(): that one is true only for a form-data part without a file.
@@ -55,39 +65,44 @@ internal static class ImageForm
 
                 if (!disposition.IsFileDisposition())
                 {
-                    // Text fields are allowed (and ignored) within multer's limits.
-                    if (++fields > ImageUploadRules.MaxFields)
+                    // Text fields are allowed within multer's limits; image uploads ignore them.
+                    if (++fields > limits.MaxFields)
                     {
-                        return (files, Error(StatusCodes.Status400BadRequest, "Too many fields"));
+                        return (files, values, Error(StatusCodes.Status400BadRequest, "Too many fields"));
                     }
 
-                    if (await ReadLimitedAsync(section.Body, ImageUploadRules.MaxFieldBytes, cancellationToken) is null)
+                    if (await ReadLimitedAsync(section.Body, limits.MaxFieldBytes, cancellationToken) is not { } value)
                     {
-                        return (files, Error(StatusCodes.Status400BadRequest, "Field value too long"));
+                        return (files, values, Error(StatusCodes.Status400BadRequest, "Field value too long"));
+                    }
+
+                    if (HeaderUtilities.RemoveQuotes(disposition.Name).Value is { Length: > 0 } name)
+                    {
+                        values[name] = System.Text.Encoding.UTF8.GetString(value);
                     }
 
                     continue;
                 }
 
                 // multer checks, in this order: the file limit, the field and its count, the type, the size.
-                if (files.Count >= ImageUploadRules.MaxFiles)
+                if (files.Count >= limits.MaxFiles)
                 {
-                    return (files, Error(StatusCodes.Status413PayloadTooLarge, "Too many files"));
+                    return (files, values, Error(StatusCodes.Status413PayloadTooLarge, "Too many files"));
                 }
 
                 if (HeaderUtilities.RemoveQuotes(disposition.Name).Value != field || files.Count >= maxCount)
                 {
-                    return (files, Error(StatusCodes.Status400BadRequest, "Unexpected file field"));
+                    return (files, values, Error(StatusCodes.Status400BadRequest, "Unexpected file field"));
                 }
 
                 if (section.ContentType is null || !ImageUploadRules.MimeTypes.Contains(section.ContentType.Trim().ToLowerInvariant()))
                 {
-                    return (files, Error(StatusCodes.Status400BadRequest, ImageUploadRules.FormatMessage));
+                    return (files, values, Error(StatusCodes.Status400BadRequest, ImageUploadRules.FormatMessage));
                 }
 
-                if (await ReadLimitedAsync(section.Body, ImageUploadRules.MaxFileBytes, cancellationToken) is not { } file)
+                if (await ReadLimitedAsync(section.Body, limits.MaxFileBytes, cancellationToken) is not { } file)
                 {
-                    return (files, Error(StatusCodes.Status413PayloadTooLarge, "File too large"));
+                    return (files, values, Error(StatusCodes.Status413PayloadTooLarge, "File too large"));
                 }
 
                 files.Add(file);
@@ -95,10 +110,10 @@ internal static class ImageForm
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException)
         {
-            return (files, Error(StatusCodes.Status400BadRequest, "Unexpected end of form"));
+            return (files, values, Error(StatusCodes.Status400BadRequest, "Unexpected end of form"));
         }
 
-        return (files, null);
+        return (files, values, null);
     }
 
     /// <summary>The section's bytes, or null when there are more than <paramref name="limit"/>.</summary>
@@ -121,4 +136,12 @@ internal static class ImageForm
     }
 
     private static IResult Error(int status, string message) => ErrorHandling.Error(status, message);
+}
+
+/// <summary>The limits of one kind of multipart upload.</summary>
+internal sealed record FormLimits(int MaxFileBytes, int MaxFiles, int MaxFields, int MaxFieldBytes, int MaxParts)
+{
+    /// <summary>multer's limits for car and blog images (<c>middleware/upload.js</c>).</summary>
+    public static FormLimits Images { get; } = new(
+        ImageUploadRules.MaxFileBytes, ImageUploadRules.MaxFiles, ImageUploadRules.MaxFields, ImageUploadRules.MaxFieldBytes, ImageUploadRules.MaxParts);
 }

@@ -99,7 +99,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    sessions); every view and change is audited; a daily job removes the personal fields a year
    after the rental closes unless held. Routes under `/admin/reservations/{id}/drivers`;
    `RentalDriverApiTests`, the support-session tests and the matrix cover it. Admin screen: the
-   reservation detail. Scans wait for file storage.
+   reservation detail. Scans: item 5.
 3. **Booking concurrency:** API done
    ([ADR 13](../adr/0013-booking-concurrency.md)). One rule (`CarOccupancy`) decides whether a
    booking holds its car, and every booking write takes the car's lock first, so two requests
@@ -119,6 +119,15 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    stays as an alias until every client has moved. `BranchApiTests` and the matrix cover it.
    Admin screen: Branches. Still to come: `cars.home_branch_id` and which branches a brand
    offers (`brand_branches`, data ownership map).
+5. **Document scans:** done ([ADR 15](../adr/0015-private-document-storage.md)). Photos of a
+   driver's licence, ID card or passport (migration 019, `driver_document_scans`). A company
+   turns them on with `document_scans_enabled` (off by default). Uploads are re-encoded to WebP
+   (up to 2400 px, no metadata) and kept in a private bucket of their own,
+   `DOCUMENT_STORAGE_BUCKET`; the API refuses to start without it, or with the public image
+   bucket. Files are served only by the API with `no-store`, never by link, and every read is
+   audited. At most 10 per driver; they go 90 days after the rental closes unless the driver is
+   held, and with the driver. `DocumentScanApiTests` and the matrix cover it. Admin screens: the
+   reservation detail (drivers) and Settings.
 
 ## Decisions
 
@@ -138,9 +147,10 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [12](../adr/0012-rental-drivers-and-documents.md) | Rental drivers, document checks before pick-up, audited reads, one-year retention | §19 | accepted |
 | [13](../adr/0013-booking-concurrency.md) | Per-car lock, one occupancy rule, 24-hour pending holds, idempotent booking requests, per-company turnaround | ADR-0006 | accepted |
 | [14](../adr/0014-branches.md) | `locations` become company-managed `branches`; closed, never deleted | data ownership map | accepted |
+| [15](../adr/0015-private-document-storage.md) | Document scans in a private bucket, served only through the API, opt-in, 90-day retention | 0009 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
-file storage and signed access (0009, Phase 1–2), jobs and outbox (0010, Phase 2), audit and
+file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
 support access (0011, Phase 1: [ADR 9](../adr/0009-platform-administration-and-support-access.md)), export and retention (0013, Phase 3), enterprise isolation
 (0014, Phase 6).
 

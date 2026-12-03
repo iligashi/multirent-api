@@ -53,6 +53,17 @@ internal static class LegacyEnvironment
         options.LocalDirectory = Path.GetFullPath(configuration["UPLOADS_DIR"] ?? options.LocalDirectory, environment.ContentRootPath);
     }
 
+    /// <summary>
+    /// DOCUMENT_STORAGE_BUCKET, the private bucket for document scans (ADR 15), used whenever images
+    /// use object storage; DOCUMENT_STORAGE_DIR is the local folder otherwise (default
+    /// <c>private-documents</c> in the content root), which nothing serves.
+    /// </summary>
+    public static void ApplyDocumentStorage(IConfiguration configuration, IHostEnvironment environment, DocumentStorageOptions options)
+    {
+        options.Bucket = configuration["DOCUMENT_STORAGE_BUCKET"] ?? options.Bucket;
+        options.LocalDirectory = Path.GetFullPath(configuration["DOCUMENT_STORAGE_DIR"] ?? options.LocalDirectory, environment.ContentRootPath);
+    }
+
     public static string? JwtSecret(IConfiguration configuration) =>
         configuration["JWT_SECRET"] ?? configuration["Jwt:Secret"];
 

@@ -12,3 +12,7 @@ appsettings.*.local.json
 # Local image uploads (development)
 /uploads/
 /src/NexoraRent.Api/uploads/
+
+# Local document scans (development; ADR 15). Private: never commit or serve them.
+/private-documents/
+/src/NexoraRent.Api/private-documents/
