@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IAdminReviewRepository, AdminReviewRepository>();
         services.AddScoped<IPricingRepository, PricingRepository>();
+        services.AddScoped<IBrandPriceRepository, BrandPriceRepository>();
         services.AddScoped<ILoyaltyRepository, LoyaltyRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<INotificationSender, NotificationSender>();

@@ -13,6 +13,9 @@ internal static class TenantReferences
     public static Task<bool> CarExistsAsync(MySqlConnection connection, string tenantId, string carId, CancellationToken cancellationToken) =>
         ExistsAsync(connection, "cars", tenantId, carId, cancellationToken);
 
+    public static Task<bool> BrandExistsAsync(MySqlConnection connection, string tenantId, string brandId, CancellationToken cancellationToken) =>
+        ExistsAsync(connection, "brands", tenantId, brandId, cancellationToken);
+
     public static Task<bool> ReservationExistsAsync(MySqlConnection connection, string tenantId, string reservationId, CancellationToken cancellationToken) =>
         ExistsAsync(connection, "reservations", tenantId, reservationId, cancellationToken);
 

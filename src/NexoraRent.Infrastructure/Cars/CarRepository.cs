@@ -25,11 +25,26 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         LEFT JOIN reviews rv ON rv.tenant_id = c.tenant_id AND rv.reservation_id = res.id AND rv.is_approved = true
         """;
 
-    public async Task<CarPage> ListAsync(string tenantId, CarListQuery query, CancellationToken cancellationToken)
+    // The storefront brand's price override (ADR 11). @brandId NULL matches no row, so a request
+    // without a brand gets the car's own prices.
+    private const string BrandPriceJoin =
+        "LEFT JOIN brand_car_prices bp ON bp.tenant_id = c.tenant_id AND bp.car_id = c.id AND bp.brand_id = @brandId";
+
+    private const string BrandPriceColumns =
+        "bp.price_per_day AS brand_price_per_day, bp.price_per_week AS brand_price_per_week, (bp.car_id IS NOT NULL) AS has_brand_price";
+
+    // The same columns in a query grouped by c.id: bp has at most one row per car.
+    private const string GroupedBrandPriceColumns =
+        "MAX(bp.price_per_day) AS brand_price_per_day, MAX(bp.price_per_week) AS brand_price_per_week, (MAX(bp.car_id) IS NOT NULL) AS has_brand_price";
+
+    private const string EffectiveDayPrice = "COALESCE(bp.price_per_day, c.price_per_day)";
+
+    public async Task<CarPage> ListAsync(string tenantId, string? brandId, CarListQuery query, CancellationToken cancellationToken)
     {
         var where = new StringBuilder("WHERE c.tenant_id = @TenantId AND c.is_available = true");
         var parameters = new DynamicParameters();
         parameters.Add("TenantId", tenantId);
+        parameters.Add("brandId", brandId);
 
         if (query.Category is not null)
         {
@@ -51,13 +66,13 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
         if (query.PriceMin is not null)
         {
-            where.Append(" AND c.price_per_day >= @PriceMin");
+            where.Append($" AND {EffectiveDayPrice} >= @PriceMin");
             parameters.Add("PriceMin", query.PriceMin);
         }
 
         if (query.PriceMax is not null)
         {
-            where.Append(" AND c.price_per_day <= @PriceMax");
+            where.Append($" AND {EffectiveDayPrice} <= @PriceMax");
             parameters.Add("PriceMax", query.PriceMax);
         }
 
@@ -69,8 +84,8 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
         var orderBy = query.Sort switch
         {
-            CarSort.PriceAsc => "c.price_per_day ASC",
-            CarSort.PriceDesc => "c.price_per_day DESC",
+            CarSort.PriceAsc => "COALESCE(MAX(bp.price_per_day), c.price_per_day) ASC",
+            CarSort.PriceDesc => "COALESCE(MAX(bp.price_per_day), c.price_per_day) DESC",
             CarSort.Newest => "c.created_at DESC",
             _ => "c.sort_order ASC, c.created_at DESC",
         };
@@ -81,48 +96,53 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         var sql = $"""
             SELECT c.*, {PrimaryImage} AS image,
                    COALESCE(AVG(rv.rating), 0) AS avg_rating,
-                   COUNT(rv.id) AS review_count
+                   COUNT(rv.id) AS review_count,
+                   {GroupedBrandPriceColumns}
             FROM cars c
+            {BrandPriceJoin}
             {RatingJoins}
             {where}
             GROUP BY c.id
             ORDER BY {orderBy}
             LIMIT @Limit OFFSET @Offset;
 
-            SELECT COUNT(*) FROM cars c {where};
+            SELECT COUNT(*) FROM cars c {BrandPriceJoin} {where};
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var results = await connection.QueryMultipleAsync(
             new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
 
-        var cars = (await results.ReadAsync<CarSummary>()).AsList();
+        var cars = (await results.ReadAsync<CarSummary>()).Select(car => car.WithBrandPrice()).ToList();
         var total = await results.ReadSingleAsync<int>();
         return new CarPage(cars, total);
     }
 
-    public async Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CarSummary>> ListFeaturedAsync(string tenantId, string? brandId, CancellationToken cancellationToken)
     {
         var sql = $"""
-            SELECT c.*, {PrimaryImage} AS image
+            SELECT c.*, {PrimaryImage} AS image, {BrandPriceColumns}
             FROM cars c
+            {BrandPriceJoin}
             WHERE c.tenant_id = @tenantId AND c.is_available = true AND c.is_featured = true
             ORDER BY c.sort_order ASC
             LIMIT 6
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var cars = await connection.QueryAsync<CarSummary>(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
-        return cars.AsList();
+        var cars = await connection.QueryAsync<CarSummary>(new CommandDefinition(sql, new { tenantId, brandId }, cancellationToken: cancellationToken));
+        return cars.Select(car => car.WithBrandPrice()).ToList();
     }
 
-    public async Task<Car?> GetBySlugAsync(string tenantId, string slug, CancellationToken cancellationToken)
+    public async Task<Car?> GetBySlugAsync(string tenantId, string? brandId, string slug, CancellationToken cancellationToken)
     {
         var carSql = $"""
             SELECT c.*,
                    COALESCE(AVG(rv.rating), 0) AS avg_rating,
-                   COUNT(rv.id) AS review_count
+                   COUNT(rv.id) AS review_count,
+                   {GroupedBrandPriceColumns}
             FROM cars c
+            {BrandPriceJoin}
             {RatingJoins}
             WHERE c.tenant_id = @tenantId AND c.slug = @slug
             GROUP BY c.id
@@ -130,7 +150,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         var car = await connection.QuerySingleOrDefaultAsync<Car>(
-            new CommandDefinition(carSql, new { tenantId, slug }, cancellationToken: cancellationToken));
+            new CommandDefinition(carSql, new { tenantId, brandId, slug }, cancellationToken: cancellationToken));
         if (car is null)
         {
             return null;
@@ -154,7 +174,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         var images = (await details.ReadAsync<CarImage>()).AsList();
         var reviews = (await details.ReadAsync<CarReview>()).AsList();
 
-        return car with { Images = images, Reviews = reviews };
+        return car.WithBrandPrice() with { Images = images, Reviews = reviews };
     }
 
     public async Task<bool?> IsAvailableAsync(string tenantId, string carId, BookingPeriod period, CancellationToken cancellationToken)

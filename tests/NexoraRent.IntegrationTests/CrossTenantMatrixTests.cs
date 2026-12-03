@@ -329,6 +329,17 @@ internal static class CrossTenantMatrix
         Read("GET /api/v1/admin/pricing/demand", Actor.Staff),
         Hide("GET /api/v1/admin/pricing/calculate", Actor.Staff,
             (o, f) => $"{V1}/admin/pricing/calculate?car_id={f.Car}&pickup_date=2033-01-01&dropoff_date=2033-01-03"),
+        Hide("GET /api/v1/admin/pricing/calculate", Actor.Staff,
+            (o, f) => $"{V1}/admin/pricing/calculate?car_id={o.Car}&brand_id={f.Brand}&pickup_date=2033-01-01&dropoff_date=2033-01-03"),
+        Hide("GET /api/v1/admin/pricing/cars/{carId}/brands", Actor.Staff, (o, f) => $"{V1}/admin/pricing/cars/{f.Car}/brands"),
+        Hide("PUT /api/v1/admin/pricing/cars/{carId}/brands/{brandId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/pricing/cars/{f.Car}/brands/{f.Brand}", (o, f) => Json("""{"price_per_day":1}""")),
+        Hide("PUT /api/v1/admin/pricing/cars/{carId}/brands/{brandId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/pricing/cars/{o.Car}/brands/{f.Brand}", (o, f) => Json("""{"price_per_day":1}""")),
+        Hide("PUT /api/v1/admin/pricing/cars/{carId}/brands/{brandId}", Actor.Staff,
+            (o, f) => $"{V1}/admin/pricing/cars/{f.Car}/brands/{o.Brand}", (o, f) => Json("""{"price_per_day":1}""")),
+        Hide("DELETE /api/v1/admin/pricing/cars/{carId}/brands/{brandId}", Actor.Staff, (o, f) => $"{V1}/admin/pricing/cars/{f.Car}/brands/{f.Brand}"),
+        Hide("DELETE /api/v1/admin/pricing/cars/{carId}/brands/{brandId}", Actor.Staff, (o, f) => $"{V1}/admin/pricing/cars/{o.Car}/brands/{f.Brand}"),
 
         // Admin: loyalty.
         Read("GET /api/v1/admin/loyalty/accounts", Actor.Staff),

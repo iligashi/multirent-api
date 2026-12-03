@@ -83,6 +83,12 @@ public sealed record NewReservation
 
     /// <summary>Only staff bookings carry notes for staff.</summary>
     public string? AdminNotes { get; init; }
+
+    /// <summary>
+    /// The storefront brand the booking is made on (ADR 11): its price applies and it is recorded.
+    /// Set by the server from the request's host, never read from the body.
+    /// </summary>
+    public string? BrandId { get; init; }
 }
 
 public sealed record ExtraSelection(string ExtraId, int Quantity);

@@ -40,6 +40,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             Tenant = New(),
             Marker = $"Mx{tag}",
             Host = $"matrix-{tag}.example.test",
+            Brand = New(),
             Owner = New(),
             Customer = New(),
             CustomerEmail = $"matrix-{tag}@example.test",
@@ -135,7 +136,7 @@ internal sealed class TenantWorld : IAsyncDisposable
                 ReservationNo = $"MX-{tag[..8]}",
                 CompletedNo = $"MY-{tag[..8]}",
                 LegalEntity = New(),
-                Brand = New(),
+                ids.Brand,
                 Domain = New(),
                 Membership = New(),
                 Season = New(),
@@ -213,6 +214,9 @@ internal sealed record TenantIds
 
     /// <summary>The verified store domain; null for the initial tenant's store, reached without a host.</summary>
     public string? Host { get; init; }
+
+    /// <summary>The storefront brand of <see cref="Host"/>.</summary>
+    public string Brand { get; init; } = "";
 
     public string Owner { get; init; } = "";
     public string Customer { get; init; } = "";

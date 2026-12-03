@@ -45,7 +45,13 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         var dropoff = request.Period.Dropoff;
 
         var car = await connection.QuerySingleOrDefaultAsync<CarRow>(Command(
-            "SELECT price_per_day, is_available FROM cars WHERE tenant_id = @tenantId AND id = @carId FOR UPDATE", new { tenantId, carId }));
+            """
+            SELECT COALESCE(bp.price_per_day, c.price_per_day) AS price_per_day, c.is_available
+            FROM cars c
+            LEFT JOIN brand_car_prices bp ON bp.tenant_id = c.tenant_id AND bp.car_id = c.id AND bp.brand_id = @brandId
+            WHERE c.tenant_id = @tenantId AND c.id = @carId
+            FOR UPDATE
+            """, new { tenantId, carId, brandId = request.BrandId }));
         if (car is null)
         {
             throw new ReservationException(ReservationFailure.NotFound, "Car not found");
@@ -89,16 +95,17 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
 
         var id = Guid.NewGuid().ToString();
         await connection.ExecuteAsync(Command("""
-            INSERT INTO reservations (id, tenant_id, reservation_no, customer_account_id, car_id, pickup_location, dropoff_location,
+            INSERT INTO reservations (id, tenant_id, brand_id, reservation_no, customer_account_id, car_id, pickup_location, dropoff_location,
               pickup_date, dropoff_date, status, total_days, daily_rate, extras_total, total_price,
               guest_name, guest_email, guest_phone, notes, admin_notes)
-            VALUES (@id, @tenantId, @reservationNo, @customerAccountId, @carId, @pickupLocation, @dropoffLocation,
+            VALUES (@id, @tenantId, @brandId, @reservationNo, @customerAccountId, @carId, @pickupLocation, @dropoffLocation,
               @pickup, @dropoff, @status, @days, @dailyRate, @extrasTotal, @totalPrice,
               @guestName, @guestEmail, @guestPhone, @notes, @adminNotes)
             """, new
         {
             id,
             tenantId,
+            brandId = request.BrandId,
             reservationNo = ReservationPricing.NewReservationNumber(time.GetUtcNow()),
             customerAccountId,
             carId,

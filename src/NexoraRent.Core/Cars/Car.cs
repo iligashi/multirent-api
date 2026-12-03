@@ -51,6 +51,37 @@ public record Car
     /// <summary>Latest approved reviews. Only set by the car detail endpoint.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CarReview>? Reviews { get; init; }
+
+    /// <summary>Whether the storefront brand overrides this car's prices (ADR 11). Never sent.</summary>
+    [JsonIgnore]
+    public bool HasBrandPrice { get; init; }
+
+    [JsonIgnore]
+    public decimal? BrandPricePerDay { get; init; }
+
+    [JsonIgnore]
+    public decimal? BrandPricePerWeek { get; init; }
+}
+
+public static class CarPricing
+{
+    /// <summary>
+    /// The car with the brand's prices in place of its own when the brand overrides them (ADR 11).
+    /// A brand row with no week price means no week price on that brand.
+    /// </summary>
+    public static T WithBrandPrice<T>(this T car)
+        where T : Car
+    {
+        ArgumentNullException.ThrowIfNull(car);
+        if (!car.HasBrandPrice || car.BrandPricePerDay is not { } day)
+        {
+            return car;
+        }
+
+        // A record's "with" clones the runtime type, so a CarSummary stays a CarSummary.
+        Car priced = car with { PricePerDay = day, PricePerWeek = car.BrandPricePerWeek };
+        return (T)priced;
+    }
 }
 
 /// <summary>
