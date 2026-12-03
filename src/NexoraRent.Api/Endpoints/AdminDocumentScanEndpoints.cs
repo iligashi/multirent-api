@@ -31,7 +31,7 @@ internal static partial class AdminDocumentScanEndpoints
 
         scans.MapGet("/", ListAsync).WithName("AdminListDocumentScans");
         scans.MapGet("/{scanId}/file", FileAsync).WithName("AdminGetDocumentScanFile");
-        scans.MapPost("/", UploadAsync).RequirePermission(Permissions.CustomerDocumentsManage).WithName("AdminUploadDocumentScan");
+        scans.MapPost("/", UploadAsync).RequirePermission(Permissions.CustomerDocumentsManage).RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminUploadDocumentScan");
         scans.MapDelete("/{scanId}", DeleteAsync).RequirePermission(Permissions.CustomerDocumentsManage).WithName("AdminDeleteDocumentScan");
 
         return api;
@@ -47,9 +47,17 @@ internal static partial class AdminDocumentScanEndpoints
     }
 
     private static async Task<IResult> FileAsync(
-        string reservationId, string driverId, string scanId, HttpContext context, RequestTenant tenant,
+        string reservationId, string driverId, string scanId, HttpContext context, RequestTenant tenant, DocumentScanReadGate gate,
         IDocumentScanRepository scans, IDocumentStorage storage, CancellationToken cancellationToken)
     {
+        // Held to the end of the request, past the audit middleware sending its copy.
+        var slot = gate.TryEnter();
+        if (slot is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, DocumentScanRules.ReadBusyMessage);
+        }
+
+        context.Response.RegisterForDispose(slot);
         if (await scans.FindAsync(tenant.Id, reservationId, driverId, scanId, cancellationToken) is not { } scan
             || await storage.GetAsync(scan.ObjectKey, cancellationToken) is not { } bytes)
         {

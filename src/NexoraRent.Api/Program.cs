@@ -31,6 +31,7 @@ builder.Services.PostConfigure<ImageStorageOptions>(options => LegacyEnvironment
 builder.Services.Configure<DocumentStorageOptions>(builder.Configuration.GetSection("DocumentStorage"));
 builder.Services.PostConfigure<DocumentStorageOptions>(options => LegacyEnvironment.ApplyDocumentStorage(builder.Configuration, builder.Environment, options));
 builder.Services.AddSingleton<UploadGate>();
+builder.Services.AddSingleton<DocumentScanReadGate>();
 builder.Services.AddHostedService<DriverDocumentRetention>();
 builder.Services.AddHostedService<BookingHoldExpiry>();
 builder.Services.AddScoped<ImageUploader>();

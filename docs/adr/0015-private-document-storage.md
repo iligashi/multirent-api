@@ -38,7 +38,8 @@ Nothing private can go there.
    a staff session with `customers.documents.read` in the company, every request is audited
    (the driver routes already audit reads, ADR 12), and the response is sent with
    `Cache-Control: no-store` and `Content-Disposition: inline`. Nothing about the bucket leaves
-   the API.
+   the API. The audit holds the response until its row is written, so at most four files are
+   served at once; more get 503. Uploads share the image uploads' rate limit and concurrency gate.
 5. **Routes** sit under the driver routes and use their permissions:
    - `GET .../drivers/{driverId}/scans`: the list (kind, size, who uploaded it, when);
    - `POST .../drivers/{driverId}/scans`: one file in the `file` field plus a `kind`

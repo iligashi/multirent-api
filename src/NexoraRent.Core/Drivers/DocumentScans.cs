@@ -16,6 +16,11 @@ public static class DocumentScanRules
 
     public const int MaxPerDriver = 10;
 
+    /// <summary>Scan files served at once; each is held in memory until its read is audited.</summary>
+    public const int MaxConcurrentReads = 4;
+
+    public const string ReadBusyMessage = "Too many scans are being opened right now; try again shortly";
+
     /// <summary>Scans of rentals closed this long ago are deleted (the owner's default).</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(90);
 

@@ -13,8 +13,9 @@ namespace NexoraRent.Api.Http;
 /// <c>admin_audit_log</c> <b>before</b> the response is sent. If that row cannot be written the
 /// client gets a 500 instead of the success, so no admin change goes unrecorded.
 /// <para>
-/// The response is held in memory until the row is written. Only writes are held, and admin
-/// write responses are small JSON bodies.
+/// The response is held in memory until the row is written. Admin write responses are small JSON
+/// bodies; of the audited reads only document scan files are larger, and how many are served at
+/// once is bounded (<see cref="DocumentScanReadGate"/>).
 /// </para>
 /// </summary>
 internal sealed partial class AdminAuditMiddleware(
