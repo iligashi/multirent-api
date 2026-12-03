@@ -1,6 +1,7 @@
 using Dapper;
 using MySqlConnector;
 using NexoraRent.Core.Reservations;
+using NexoraRent.Infrastructure.Catalog;
 using NexoraRent.Infrastructure.Data;
 
 namespace NexoraRent.Infrastructure.Reservations;
@@ -117,11 +118,11 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         var dropoff = request.Period.Dropoff;
 
         var car = await connection.QuerySingleOrDefaultAsync<CarRow>(Command(
-            """
+            $"""
             SELECT COALESCE(bp.price_per_day, c.price_per_day) AS price_per_day, c.is_available
             FROM cars c
             LEFT JOIN brand_car_prices bp ON bp.tenant_id = c.tenant_id AND bp.car_id = c.id AND bp.brand_id = @brandId
-            WHERE c.tenant_id = @tenantId AND c.id = @carId
+            WHERE c.tenant_id = @tenantId AND c.id = @carId AND {BrandOffers.Car("c")}
             FOR UPDATE
             """, new { tenantId, carId, brandId = request.BrandId }));
         if (car is null)
@@ -141,8 +142,8 @@ public sealed class ReservationRepository(MySqlConnectionFactory connections, Ti
         }
 
         var activeLocations = (await connection.QueryAsync<string>(Command(
-            "SELECT id FROM branches WHERE tenant_id = @tenantId AND is_active = true AND (id = @pickupLocation OR id = @dropoffLocation)",
-            new { tenantId, pickupLocation = request.PickupLocation, dropoffLocation = request.DropoffLocation })))
+            $"SELECT b.id FROM branches b WHERE b.tenant_id = @tenantId AND b.is_active = true AND (b.id = @pickupLocation OR b.id = @dropoffLocation) AND {BrandOffers.Branch("b.tenant_id", "b.id")}",
+            new { tenantId, pickupLocation = request.PickupLocation, dropoffLocation = request.DropoffLocation, brandId = request.BrandId })))
             .ToHashSet(StringComparer.Ordinal);
         if (!activeLocations.Contains(request.PickupLocation) || !activeLocations.Contains(request.DropoffLocation))
         {

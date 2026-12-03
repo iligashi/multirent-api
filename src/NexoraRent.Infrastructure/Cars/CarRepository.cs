@@ -2,6 +2,7 @@ using System.Text;
 using Dapper;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Reservations;
+using NexoraRent.Infrastructure.Catalog;
 using NexoraRent.Infrastructure.Data;
 using NexoraRent.Infrastructure.Reservations;
 
@@ -38,7 +39,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
 
     public async Task<CarPage> ListAsync(string tenantId, string? brandId, CarListQuery query, CancellationToken cancellationToken)
     {
-        var where = new StringBuilder("WHERE c.tenant_id = @TenantId AND c.is_available = true");
+        var where = new StringBuilder($"WHERE c.tenant_id = @TenantId AND c.is_available = true AND {BrandOffers.Car("c")}");
         var parameters = new DynamicParameters();
         parameters.Add("TenantId", tenantId);
         parameters.Add("brandId", brandId);
@@ -121,7 +122,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
             SELECT c.*, {PrimaryImage} AS image, {BrandPriceColumns}
             FROM cars c
             {BrandPriceJoin}
-            WHERE c.tenant_id = @tenantId AND c.is_available = true AND c.is_featured = true
+            WHERE c.tenant_id = @tenantId AND c.is_available = true AND c.is_featured = true AND {BrandOffers.Car("c")}
             ORDER BY c.sort_order ASC
             LIMIT 6
             """;
@@ -141,7 +142,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
             FROM cars c
             {BrandPriceJoin}
             {RatingJoins}
-            WHERE c.tenant_id = @tenantId AND c.slug = @slug
+            WHERE c.tenant_id = @tenantId AND c.slug = @slug AND {BrandOffers.Car("c")}
             GROUP BY c.id
             """;
 

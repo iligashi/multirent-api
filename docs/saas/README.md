@@ -11,7 +11,7 @@ folder holds the decisions we take from it and where the work stands.
 |---|---|---|
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
 | 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); platform administration: companies, audit, support sessions, staff MFA, audit viewer, platform staff roles; security review (December 2026): blog post HTML sanitized, platform staff can no longer be invited as a company's owner |
-| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | in progress: per-brand prices, rental drivers and booking concurrency done (see below) |
+| 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | in progress: per-brand prices, rental drivers, booking concurrency, branches, document scans, and car and brand branches done (see below) |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
@@ -117,8 +117,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    `/admin/branches`; there is no delete, and a closed branch takes no new bookings. Names are
    unique per company. `GET /branches` and `GET /admin/branches` replace `/locations`, which
    stays as an alias until every client has moved. `BranchApiTests` and the matrix cover it.
-   Admin screen: Branches. Still to come: `cars.home_branch_id` and which branches a brand
-   offers (`brand_branches`, data ownership map).
+   Admin screen: Branches. A car's home branch and the branches a brand offers: item 6.
 5. **Document scans:** done ([ADR 15](../adr/0015-private-document-storage.md)). Photos of a
    driver's licence, ID card or passport (migration 019, `driver_document_scans`). A company
    turns them on with `document_scans_enabled` (off by default). Uploads are re-encoded to WebP
@@ -128,6 +127,14 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    audited. At most 10 per driver; they go 90 days after the rental closes unless the driver is
    held, and with the driver. `DocumentScanApiTests` and the matrix cover it. Admin screens: the
    reservation detail (drivers) and Settings.
+6. **Car and brand branches:** done ([ADR 16](../adr/0016-car-and-brand-branches.md)). A car
+   may have a home branch (`cars.home_branch_id`) and a brand may choose the branches it offers
+   (`brand_branches`, migration 020); a brand that chooses none offers all of them. A brand's
+   storefront lists only its branches and the cars based there (or based nowhere), and refuses
+   bookings of other cars or at other branches. Staff routes and host-less requests are not
+   narrowed. `GET /admin/brands` and `PUT /admin/brands/{id}/branches`; `home_branch_id` on the
+   car writes. `BranchLinkApiTests` and the matrix cover it. Admin screens: the car form and
+   Branches.
 
 ## Decisions
 
@@ -148,6 +155,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [13](../adr/0013-booking-concurrency.md) | Per-car lock, one occupancy rule, 24-hour pending holds, idempotent booking requests, per-company turnaround | ADR-0006 | accepted |
 | [14](../adr/0014-branches.md) | `locations` become company-managed `branches`; closed, never deleted | data ownership map | accepted |
 | [15](../adr/0015-private-document-storage.md) | Document scans in a private bucket, served only through the API, opt-in, 90-day retention | 0009 | accepted |
+| [16](../adr/0016-car-and-brand-branches.md) | A car's home branch; a brand offers chosen branches (none chosen = all) and the cars based there | ADR 3 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
