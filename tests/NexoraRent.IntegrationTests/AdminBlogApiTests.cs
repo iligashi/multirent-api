@@ -79,6 +79,35 @@ public class AdminBlogApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Post_content_keeps_its_formatting_but_loses_scripts_on_create_and_on_edit()
+    {
+        var title = $"Script {Guid.NewGuid():N}";
+        var payload = "<p>Hi</p><img src=x onerror=\"fetch('/api/v1/auth/staff/refresh')\"><script>alert(1)</script>";
+        var created = await SendAsync(HttpMethod.Post, "/api/v1/admin/blog", Owner,
+            JsonSerializer.Serialize(new { title, content = payload, is_published = true }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var post = (await ReadAsync(created)).GetProperty("post");
+        var id = post.GetProperty("id").GetString()!;
+        try
+        {
+            var stored = post.GetProperty("content").GetString()!;
+            Assert.Contains("<p>Hi</p>", stored, StringComparison.Ordinal);
+            Assert.DoesNotContain("onerror", stored, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("<script", stored, StringComparison.OrdinalIgnoreCase);
+
+            var edited = (await ReadAsync(await SendAsync(HttpMethod.Put, $"/api/v1/admin/blog/{id}", Owner,
+                JsonSerializer.Serialize(new { content = "<a href=\"javascript:alert(1)\">x</a><b>kept</b>" })))).GetProperty("post");
+            var content = edited.GetProperty("content").GetString()!;
+            Assert.DoesNotContain("javascript:", content, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("<b>kept</b>", content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await SendAsync(HttpMethod.Delete, $"/api/v1/admin/blog/{id}", Owner);
+        }
+    }
+
+    [Fact]
     public async Task Bad_bodies_are_400s_missing_posts_404s_and_a_taken_slug_409()
     {
         var bad = await SendAsync(HttpMethod.Post, "/api/v1/admin/blog", Owner, """{"title":"No content"}""");

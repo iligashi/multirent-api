@@ -36,7 +36,7 @@ public sealed class AdminBlogRepository(MySqlConnectionFactory connections) : IA
                 INSERT INTO blog_posts (id, tenant_id, title, slug, content, excerpt, cover_image, author_id, is_published, published_at)
                 VALUES (@id, @tenantId, @Title, @Slug, @Content, @Excerpt, @CoverImage, @authorId, @IsPublished, IF(@IsPublished, NOW(), NULL))
                 """,
-                new { id, tenantId, post.Title, post.Slug, post.Content, post.Excerpt, post.CoverImage, authorId, post.IsPublished },
+                new { id, tenantId, post.Title, post.Slug, Content = BlogHtml.Sanitize(post.Content), post.Excerpt, post.CoverImage, authorId, post.IsPublished },
                 cancellationToken: cancellationToken));
         }
         catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
@@ -66,7 +66,7 @@ public sealed class AdminBlogRepository(MySqlConnectionFactory connections) : IA
                 tenantId,
                 id,
                 title = Value(changes.Title),
-                content = Value(changes.Content),
+                content = Value(changes.Content) is { } content ? BlogHtml.Sanitize(content) : null,
                 excerpt = Value(changes.Excerpt),
                 coverImage = Value(changes.CoverImage),
                 isPublished = changes.IsPublished.IsSet ? changes.IsPublished.Value : (bool?)null,

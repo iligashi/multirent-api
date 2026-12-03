@@ -12,6 +12,7 @@ namespace NexoraRent.Api.Endpoints;
 internal static class PlatformEndpoints
 {
     private const string CompanyNotFound = "Company not found";
+    private const string PlatformStaffOwner = "Platform staff cannot be a company's owner; they reach a company through support sessions";
     private const string OwnRoles = "You cannot change your own platform roles";
 
     public static RouteGroupBuilder MapPlatformEndpoints(this RouteGroupBuilder api)
@@ -223,6 +224,11 @@ internal static class PlatformEndpoints
             return ErrorHandling.Error(StatusCodes.Status409Conflict, "A company or store with this slug already exists");
         }
 
+        if (result.Status == CompanyCreateStatus.OwnerIsPlatformStaff)
+        {
+            return ErrorHandling.Error(StatusCodes.Status409Conflict, PlatformStaffOwner);
+        }
+
         return Results.Json(new
         {
             company = new { id = result.TenantId, company.Slug, company.Name, status = TenantStatuses.Trial, host = TenantSlugs.PlatformHost(company.Slug) },
@@ -250,6 +256,7 @@ internal static class PlatformEndpoints
         {
             CompanyChangeStatus.NotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, CompanyNotFound),
             CompanyChangeStatus.WrongStatus => ErrorHandling.Error(StatusCodes.Status409Conflict, "A closed company takes no new owner"),
+            CompanyChangeStatus.OwnerIsPlatformStaff => ErrorHandling.Error(StatusCodes.Status409Conflict, PlatformStaffOwner),
             _ => Results.Json(new { owner_invitation = Invitation(email, token) }, statusCode: StatusCodes.Status201Created),
         };
     }
