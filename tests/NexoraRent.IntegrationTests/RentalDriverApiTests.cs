@@ -149,13 +149,17 @@ public class RentalDriverApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.OK, held);
         Assert.True(holdBody.GetProperty("driver").GetProperty("retention_hold").GetBoolean());
 
-        // The rental closed five days ago: nothing is due yet; as if a year had passed, the unheld one is.
-        await using (var scope = api.Services.CreateAsyncScope())
+        // The rental closed days ago: nothing of it is due at the one-year cut-off. Once it is moved
+        // two years back, the unheld driver is. Only this tenant's rental is aged, and the purge runs
+        // with the job's real cut-off, so parallel tests' rows (the matrix snapshots them) stay put.
+        await PurgeAsync();
+        await using (var db = await api.OpenDatabaseAsync())
         {
-            var repository = scope.ServiceProvider.GetRequiredService<IRentalDriverRepository>();
-            Assert.Equal(0, await repository.PurgeExpiredAsync(DateTime.UtcNow.AddDays(-365), Cancel));
-            Assert.True(await repository.PurgeExpiredAsync(DateTime.UtcNow.AddDays(1), Cancel) >= 1);
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM rental_drivers WHERE tenant_id = @Tenant AND purged_at IS NOT NULL", new { ids.Tenant }));
         }
+        await AgeAsync(ids.Tenant, ids.CompletedReservation, status: null);
+        await PurgeAsync();
 
         var (_, list) = await SendAsync(HttpMethod.Get, drivers, ids.Owner);
         var byId = list.GetProperty("drivers").EnumerateArray().ToDictionary(d => d.GetProperty("id").GetString()!);
@@ -179,23 +183,38 @@ public class RentalDriverApiTests(ApiFixture api)
         var drivers = $"/api/v1/admin/reservations/{ids.Reservation}/drivers";
         var (_, added) = await SendAsync(HttpMethod.Post, drivers, ids.Owner, Driver(isPrimary: true, bornYearsAgo: 30, licenceYears: 5));
         var driverId = added.GetProperty("driver").GetProperty("id").GetString()!;
-        await using (var db = await api.OpenDatabaseAsync())
-        {
-            await db.ExecuteAsync(
-                "UPDATE reservations SET status = 'cancelled' WHERE tenant_id = @Tenant AND id = @Reservation", new { ids.Tenant, ids.Reservation });
-        }
-
-        // The planned return is three days away, after the cut-off; the cancellation is before it.
-        await using (var scope = api.Services.CreateAsyncScope())
-        {
-            var repository = scope.ServiceProvider.GetRequiredService<IRentalDriverRepository>();
-            await repository.PurgeExpiredAsync(DateTime.UtcNow.AddDays(1), Cancel);
-        }
+        // Cancelled two years ago, yet its planned return is still three days away.
+        await AgeAsync(ids.Tenant, ids.Reservation, status: "cancelled");
+        await PurgeAsync();
 
         var (_, list) = await SendAsync(HttpMethod.Get, drivers, ids.Owner);
         var driver = list.GetProperty("drivers").EnumerateArray().Single(d => d.GetProperty("id").GetString() == driverId);
         Assert.Equal(JsonValueKind.Null, driver.GetProperty("licence_number").ValueKind);
         Assert.NotEqual(JsonValueKind.Null, driver.GetProperty("purged_at").ValueKind);
+    }
+
+    /// <summary>Runs the retention job's purge with its real cut-off, one year ago.</summary>
+    private async Task<int> PurgeAsync()
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IRentalDriverRepository>();
+        return await repository.PurgeExpiredAsync(DateTime.UtcNow.AddDays(-365), Cancel);
+    }
+
+    /// <summary>Moves one rental of this test's own tenant two years back, optionally closing it.</summary>
+    private async Task AgeAsync(string tenantId, string reservationId, string? status)
+    {
+        await using var db = await api.OpenDatabaseAsync();
+        await db.ExecuteAsync(
+            """
+            UPDATE reservations
+            SET status = COALESCE(@status, status),
+                dropoff_date = IF(@status IS NULL, DATE_SUB(dropoff_date, INTERVAL 2 YEAR), dropoff_date),
+                pickup_date = IF(@status IS NULL, DATE_SUB(pickup_date, INTERVAL 2 YEAR), pickup_date),
+                updated_at = UTC_TIMESTAMP() - INTERVAL 2 YEAR
+            WHERE tenant_id = @tenantId AND id = @reservationId
+            """,
+            new { status, tenantId, reservationId });
     }
 
     private static Dictionary<string, object> Driver(bool isPrimary, int bornYearsAgo, int licenceYears, DateTime? licenceExpires = null)
