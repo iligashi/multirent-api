@@ -119,5 +119,5 @@ public interface IPricingRepository
     /// <summary>Null when there is no car with that id.</summary>
     /// <param name="pickupDate">As given in the query string; MySQL compares it with the rule dates.</param>
     /// <param name="dropoffDate">As given in the query string.</param>
-    Task<DynamicPriceInputs?> LoadPriceInputsAsync(string tenantId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken);
+    Task<DynamicPriceInputs?> LoadPriceInputsAsync(string tenantId, string? brandId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken);
 }

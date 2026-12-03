@@ -82,6 +82,17 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    support sessions it allowed. `PlatformStaffApiTests` covers each rule.
 10. **Next:** the independent security review (release blocker above).
 
+### Phase 2: core rental domain on tenant rules
+
+1. **Per-brand prices:** API done ([ADR 11](../adr/0011-per-brand-pricing.md)). A brand can
+   override a car's day and week price (`brand_car_prices`); the brand comes from the storefront
+   host, never the request. Car lists, filters, sorting, car pages and booking totals use it, and
+   `reservations.brand_id` records which brand sold a booking. Staff manage overrides at
+   `/admin/pricing/cars/{carId}/brands` (`pricing.read` / `pricing.manage`).
+   `BrandPricingApiTests` and the matrix cover it. Admin screen: next.
+2. **Next:** rental documents and driver checks with the Kosovo defaults below, then booking
+   concurrency (blueprint ADR-0006).
+
 ## Decisions
 
 | ADR | Decision | Blueprint | Status |
@@ -96,6 +107,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [8](../adr/0008-express-retirement.md) | Express retired, schema owned here | ADR-0012 | accepted |
 | [9](../adr/0009-platform-administration-and-support-access.md) | Platform roles, company lifecycle, audited support sessions; no super-admin bypass | ADR-0011 | accepted |
 | [10](../adr/0010-staff-mfa.md) | TOTP two-factor sign-in for staff, required for the platform | ADR-0011 | accepted |
+| [11](../adr/0011-per-brand-pricing.md) | Per-brand car prices from the storefront host | §19 Q1 | accepted |
 
 Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
 reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),

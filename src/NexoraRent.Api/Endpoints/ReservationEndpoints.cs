@@ -67,7 +67,7 @@ internal static class ReservationEndpoints
 
         try
         {
-            var reservation = await repository.CreateAsync(tenant.Id, request, customer?.Id, cancellationToken);
+            var reservation = await repository.CreateAsync(tenant.Id, request with { BrandId = tenant.BrandId }, customer?.Id, cancellationToken);
             return Results.Json(new { reservation }, statusCode: StatusCodes.Status201Created);
         }
         catch (ReservationException exception)

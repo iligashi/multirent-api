@@ -36,19 +36,19 @@ internal static class CarEndpoints
         string? limit = null)
     {
         var query = CarListQuery.FromRaw(category, fuel, transmission, price_min, price_max, search, sort, page, limit);
-        var result = await repository.ListAsync(tenant.Id, query, cancellationToken);
+        var result = await repository.ListAsync(tenant.Id, tenant.BrandId, query, cancellationToken);
         return Results.Ok(new { cars = result.Cars, total = result.Total, page = query.Page, limit = query.Limit });
     }
 
     private static async Task<IResult> ListFeatured(RequestTenant tenant, ICarRepository repository, CancellationToken cancellationToken)
     {
-        var cars = await repository.ListFeaturedAsync(tenant.Id, cancellationToken);
+        var cars = await repository.ListFeaturedAsync(tenant.Id, tenant.BrandId, cancellationToken);
         return Results.Ok(new { cars });
     }
 
     private static async Task<IResult> GetBySlug(string slug, RequestTenant tenant, ICarRepository repository, CancellationToken cancellationToken)
     {
-        var car = await repository.GetBySlugAsync(tenant.Id, slug, cancellationToken);
+        var car = await repository.GetBySlugAsync(tenant.Id, tenant.BrandId, slug, cancellationToken);
         return car is null
             ? ErrorHandling.Error(StatusCodes.Status404NotFound, "Car not found")
             : Results.Ok(new { car });

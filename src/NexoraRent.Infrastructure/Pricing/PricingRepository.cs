@@ -143,12 +143,17 @@ public sealed class PricingRepository(MySqlConnectionFactory connections) : IPri
     }
 
     public async Task<DynamicPriceInputs?> LoadPriceInputsAsync(
-        string tenantId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken)
+        string tenantId, string? brandId, string carId, string pickupDate, string dropoffDate, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
 
-        var car = await connection.QuerySingleOrDefaultAsync<CarPrice>(new CommandDefinition(
-            "SELECT price_per_day AS PricePerDay, category AS Category FROM cars WHERE tenant_id = @tenantId AND id = @carId", new { tenantId, carId }, cancellationToken: cancellationToken));
+        // The brand's price override when one is asked for (ADR 11), else the car's own price.
+        var car = await connection.QuerySingleOrDefaultAsync<CarPrice>(new CommandDefinition("""
+            SELECT COALESCE(bp.price_per_day, c.price_per_day) AS PricePerDay, c.category AS Category
+            FROM cars c
+            LEFT JOIN brand_car_prices bp ON bp.tenant_id = c.tenant_id AND bp.car_id = c.id AND bp.brand_id = @brandId
+            WHERE c.tenant_id = @tenantId AND c.id = @carId
+            """, new { tenantId, brandId, carId }, cancellationToken: cancellationToken));
         if (car is null)
         {
             return null;

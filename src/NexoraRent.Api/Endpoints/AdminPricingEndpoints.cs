@@ -13,6 +13,7 @@ internal static class AdminPricingEndpoints
 {
     private const string RuleNotFound = "Pricing rule not found";
     private const string CarNotFound = "Car not found";
+    private const string BrandNotFound = "Brand not found";
 
     public static RouteGroupBuilder MapAdminPricingEndpoints(this RouteGroupBuilder api)
     {
@@ -24,6 +25,11 @@ internal static class AdminPricingEndpoints
         pricing.MapDelete("/rules/{id}", DeleteRuleAsync).RequirePermission(Permissions.PricingManage).WithName("AdminDeletePricingRule");
         pricing.MapGet("/demand", DemandAsync).WithName("AdminPricingDemand");
         pricing.MapGet("/calculate", CalculateAsync).WithName("AdminCalculatePrice");
+
+        // Per-brand car prices (ADR 11).
+        pricing.MapGet("/cars/{carId}/brands", ListBrandPricesAsync).WithName("AdminListBrandPrices");
+        pricing.MapPut("/cars/{carId}/brands/{brandId}", SetBrandPriceAsync).RequirePermission(Permissions.PricingManage).WithName("AdminSetBrandPrice");
+        pricing.MapDelete("/cars/{carId}/brands/{brandId}", ClearBrandPriceAsync).RequirePermission(Permissions.PricingManage).WithName("AdminClearBrandPrice");
 
         return api;
     }
@@ -102,7 +108,8 @@ internal static class AdminPricingEndpoints
 
     private static async Task<IResult> CalculateAsync(
         string? car_id, string? pickup_date, string? dropoff_date,
-        RequestTenant tenant, IPricingRepository repository, TimeProvider time, CancellationToken cancellationToken)
+        RequestTenant tenant, IPricingRepository repository, IBrandPriceRepository brandPrices, TimeProvider time, CancellationToken cancellationToken,
+        string? brand_id = null)
     {
         if (string.IsNullOrEmpty(car_id) || string.IsNullOrEmpty(pickup_date) || string.IsNullOrEmpty(dropoff_date))
         {
@@ -115,9 +122,55 @@ internal static class AdminPricingEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, "pickup_date and dropoff_date must be dates");
         }
 
-        var inputs = await repository.LoadPriceInputsAsync(tenant.Id, car_id, pickup_date, dropoff_date, cancellationToken);
+        // Optional: the price on one brand's storefront (ADR 11). Another company's brand is a 404.
+        var brandId = string.IsNullOrEmpty(brand_id) ? null : brand_id;
+        if (brandId is not null && !await brandPrices.BrandExistsAsync(tenant.Id, brandId, cancellationToken))
+        {
+            return ErrorHandling.Error(StatusCodes.Status404NotFound, BrandNotFound);
+        }
+
+        var inputs = await repository.LoadPriceInputsAsync(tenant.Id, brandId, car_id, pickup_date, dropoff_date, cancellationToken);
         return inputs is null
             ? ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound)
             : Results.Ok(DynamicPricing.Calculate(inputs, pickup, dropoff, time.GetUtcNow()));
     }
+
+    private static async Task<IResult> ListBrandPricesAsync(
+        string carId, RequestTenant tenant, IBrandPriceRepository repository, CancellationToken cancellationToken) =>
+        await repository.ListForCarAsync(tenant.Id, carId, cancellationToken) is { } prices
+            ? Results.Ok(new
+            {
+                car = new { id = prices.CarId, price_per_day = prices.PricePerDay, price_per_week = prices.PricePerWeek },
+                brands = prices.Brands,
+            })
+            : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+
+    private static async Task<IResult> SetBrandPriceAsync(
+        string carId, string brandId, HttpContext context, RequestTenant tenant, IBrandPriceRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (input, error) = BrandPriceInput.Read(body);
+        if (input is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        return BrandPriceResult(await repository.SetAsync(tenant.Id, carId, brandId, input, cancellationToken), carId, brandId);
+    }
+
+    private static async Task<IResult> ClearBrandPriceAsync(
+        string carId, string brandId, RequestTenant tenant, IBrandPriceRepository repository, CancellationToken cancellationToken) =>
+        BrandPriceResult(await repository.ClearAsync(tenant.Id, carId, brandId, cancellationToken), carId, brandId);
+
+    private static IResult BrandPriceResult(BrandPriceWriteStatus status, string carId, string brandId) => status switch
+    {
+        BrandPriceWriteStatus.CarNotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound),
+        BrandPriceWriteStatus.BrandNotFound => ErrorHandling.Error(StatusCodes.Status404NotFound, BrandNotFound),
+        _ => Results.Ok(new { car_id = carId, brand_id = brandId }),
+    };
 }

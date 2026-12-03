@@ -18,6 +18,7 @@ namespace NexoraRent.Api.Auth;
 internal static class StorefrontAccess
 {
     private const string TenantItem = "nexora.storefront_tenant";
+    private const string BrandItem = "nexora.storefront_brand";
 
     /// <summary>A storefront route or route group: resolves the request's tenant first.</summary>
     public static TBuilder RequireStorefront<TBuilder>(this TBuilder builder)
@@ -35,6 +36,9 @@ internal static class StorefrontAccess
 
     internal static string? Get(HttpContext context) => context.Items[TenantItem] as string;
 
+    /// <summary>The brand of the request's host (ADR 11); null without a host.</summary>
+    internal static string? GetBrand(HttpContext context) => context.Items[BrandItem] as string;
+
     private static IResult StoreNotFound() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Store not found");
 
     private sealed class StorefrontFilter : IEndpointFilter
@@ -46,6 +50,7 @@ internal static class StorefrontAccess
             var edge = services.GetRequiredService<StorefrontEdge>();
 
             string? tenantId;
+            string? brandId = null;
             if (http.Request.Headers.TryGetValue(StorefrontEdge.HostHeader, out var hosts))
             {
                 // One host and one key exactly; a repeated header is not guessed at.
@@ -58,6 +63,7 @@ internal static class StorefrontAccess
                 }
 
                 tenantId = store.TenantId;
+                brandId = store.BrandId;
             }
             else if (edge.RequireHost)
             {
@@ -80,6 +86,7 @@ internal static class StorefrontAccess
             }
 
             http.Items[TenantItem] = tenantId;
+            http.Items[BrandItem] = brandId;
             return await next(context);
         }
     }
@@ -113,6 +120,12 @@ internal sealed class RequestTenant
         StaffAccess.Get(context)?.TenantId
         ?? StorefrontAccess.Get(context)
         ?? throw new InvalidOperationException("No tenant: the route is behind neither RequireStaff nor RequireStorefront.");
+
+    /// <summary>
+    /// The storefront brand whose prices apply (ADR 11): the brand of the request's host, or null
+    /// for staff routes and host-less storefront requests, where the car's own prices apply.
+    /// </summary>
+    public string? BrandId => StaffAccess.Get(context) is null ? StorefrontAccess.GetBrand(context) : null;
 
     public static ValueTask<RequestTenant?> BindAsync(HttpContext context) => ValueTask.FromResult<RequestTenant?>(new RequestTenant(context));
 }
