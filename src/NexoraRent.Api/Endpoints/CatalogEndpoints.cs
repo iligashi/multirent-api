@@ -1,5 +1,6 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Core.Catalog;
+using NexoraRent.Core.Tenancy;
 
 namespace NexoraRent.Api.Endpoints;
 
@@ -26,9 +27,11 @@ internal static class CatalogEndpoints
         var admin = api.MapGroup("/admin").WithTags("Admin: catalog").RequireStaff();
         admin.MapGet("/locations", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
                 Results.Ok(new { locations = await catalog.ListActiveLocationsAsync(tenant.Id, cancellationToken) }))
+            .RequirePermission(Permissions.ReservationsRead)
             .WithName("AdminListLocations");
         admin.MapGet("/extras", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
                 Results.Ok(new { extras = await catalog.ListActiveExtrasAsync(tenant.Id, cancellationToken) }))
+            .RequirePermission(Permissions.ReservationsRead)
             .WithName("AdminListExtras");
 
         return api;

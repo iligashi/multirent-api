@@ -102,7 +102,7 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
             ORDER BY u.created_at DESC, u.id
             LIMIT @Limit OFFSET @Offset
             """,
-            new { tenantId, pattern = $"%{search}%", paging.Limit, paging.Offset },
+            new { tenantId, pattern = search is null ? null : SqlLike.Contains(search), paging.Limit, paging.Offset },
             cancellationToken: cancellationToken));
         return [.. rows];
     }
