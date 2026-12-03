@@ -45,9 +45,10 @@ public sealed class BrandBranchRepository(MySqlConnectionFactory connections) : 
 
         if (branchIds.Count > 0)
         {
+            // An array, not the list: JsonStringListHandler would bind an IReadOnlyList<string> as one JSON string.
             var known = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
                 "SELECT COUNT(*) FROM branches WHERE tenant_id = @tenantId AND id IN @branchIds",
-                new { tenantId, branchIds }, transaction, cancellationToken: cancellationToken));
+                new { tenantId, branchIds = branchIds.ToArray() }, transaction, cancellationToken: cancellationToken));
             if (known != branchIds.Count)
             {
                 return new BrandBranchesResult(BrandBranchesStatus.BranchNotFound);
