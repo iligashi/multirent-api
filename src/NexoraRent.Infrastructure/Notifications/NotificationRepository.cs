@@ -113,8 +113,8 @@ public sealed class NotificationRepository(MySqlConnectionFactory connections) :
             FROM reservations r
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
-            LEFT JOIN locations pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
-            LEFT JOIN locations dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
+            LEFT JOIN branches pl ON pl.tenant_id = r.tenant_id AND pl.id = r.pickup_location
+            LEFT JOIN branches dl ON dl.tenant_id = r.tenant_id AND dl.id = r.dropoff_location
             WHERE r.tenant_id = @tenantId AND r.id = @reservationId
             """,
             new { tenantId, reservationId },

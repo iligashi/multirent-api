@@ -25,7 +25,7 @@ INSERT INTO car_images (id, tenant_id, car_id, url, alt_text, is_primary, sort_o
   ('bbbbbbbb-0000-4000-8000-000000000001', @tenant, 'aaaaaaaa-0000-4000-8000-000000000001', 'https://img.example.test/golf-side.jpg', 'Golf side', false, 2),
   ('bbbbbbbb-0000-4000-8000-000000000002', @tenant, 'aaaaaaaa-0000-4000-8000-000000000001', 'https://img.example.test/golf-front.jpg', 'Golf front', true, 1);
 
-INSERT INTO locations (id, tenant_id, name, address, city, lat, lng, is_active) VALUES
+INSERT INTO branches (id, tenant_id, name, address, city, lat, lng, is_active) VALUES
   ('eeeeeeee-0000-4000-8000-000000000001', @tenant, 'Drenas Center', 'Main street', 'Drenas', 42.6271000, 20.8900000, true),
   ('eeeeeeee-0000-4000-8000-000000000002', @tenant, 'Pristina Airport', NULL, 'Pristina', NULL, NULL, true),
   ('eeeeeeee-0000-4000-8000-000000000003', @tenant, 'Closed Office', NULL, 'Peja', NULL, NULL, false);

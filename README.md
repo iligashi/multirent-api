@@ -20,11 +20,11 @@ JSON, so the Next.js frontend did not change.
 
 | Route group | Description |
 |---|---|
-| `/api/v1/cars`, `/locations`, `/extras`, `/blog` | Public catalogue: paged and filtered car list, featured cars, car details with gallery and reviews, availability, blog |
+| `/api/v1/cars`, `/branches` (and the older `/locations`), `/extras`, `/blog` | Public catalogue: paged and filtered car list, featured cars, car details with gallery and reviews, availability, blog |
 | `/api/v1/reservations`, `/reviews` | Bookings as a guest or signed-in customer (extras, seasonal and dynamic prices), cancel, review a completed booking |
 | `/api/v1/auth` | Register, login, refresh-token rotation, logout (all sessions), profile, loyalty |
 | `/api/v1/contact` | Contact form |
-| `/api/v1/admin/*` | Staff, manager and owner roles: dashboard and revenue, reservations (calendar, status, extensions, invoice PDF), cars and images, customers, messages, reviews, blog, pricing, loyalty, notifications, expenses, maintenance, deliveries, settings. Every write is audited |
+| `/api/v1/admin/*` | Staff, manager and owner roles: dashboard and revenue, reservations (calendar, status, extensions, invoice PDF), cars and images, branches, customers, messages, reviews, blog, pricing, loyalty, notifications, expenses, maintenance, deliveries, settings. Every write is audited |
 | `/api/v1/upload`, `POST /admin/cars/{id}/images` | Image uploads: resized WebP without metadata, stored in S3-compatible storage |
 | `/api/health` | Database health |
 
@@ -92,7 +92,7 @@ applied by the API itself:
 
 ```bash
 dotnet run --project src/NexoraRent.Api -- migrate   # apply new migrations
-dotnet run --project src/NexoraRent.Api -- seed      # owner account, locations, cars, extras, settings
+dotnet run --project src/NexoraRent.Api -- seed      # owner account, branches, cars, extras, settings
 dotnet run --project src/NexoraRent.Api -- grant-platform-owner <email>   # first platform owner (ADR 9)
 ```
 
