@@ -72,7 +72,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             tenantId,
             status = filter.Status,
             carId = filter.CarId,
-            search = filter.Search is null ? null : $"%{filter.Search}%",
+            search = filter.Search is null ? null : SqlLike.Contains(filter.Search),
             limit = paging.Limit,
             offset = paging.Offset,
         }, cancellationToken: cancellationToken));

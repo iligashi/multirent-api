@@ -76,7 +76,7 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         if (query.Search is not null)
         {
             where.Append(" AND CONCAT(c.brand, ' ', c.model) LIKE @Search");
-            parameters.Add("Search", $"%{EscapeLike(query.Search)}%");
+            parameters.Add("Search", SqlLike.Contains(query.Search));
         }
 
         var orderBy = query.Sort switch
@@ -196,10 +196,4 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await CarOccupancy.BlockedPeriodsAsync(connection, tenantId, carId, cancellationToken);
     }
-
-    /// <summary>Treats % and _ in the search text as literal characters.</summary>
-    private static string EscapeLike(string value) =>
-        value.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 }

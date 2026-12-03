@@ -17,6 +17,7 @@ public class MigrationTests
                 MigrationRunner.CustomerContractMigration, "012_support_sessions.sql", "013_staff_mfa.sql", "014_brand_car_prices.sql",
                 "015_rental_drivers.sql",
                 "016_booking_concurrency.sql",
+                "017_settings_unquote.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));
