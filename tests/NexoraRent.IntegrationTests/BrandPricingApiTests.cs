@@ -154,11 +154,12 @@ public class BrandPricingApiTests(ApiFixture api)
         await using var db = await api.OpenDatabaseAsync();
         await db.ExecuteAsync("""
             INSERT INTO brands (id, tenant_id, legal_entity_id, slug, name)
-              SELECT @brand, tenant_id, legal_entity_id, @slug, @name FROM brands WHERE tenant_id = @Tenant AND id = @Brand;
+              SELECT @newBrand, tenant_id, legal_entity_id, @slug, @name FROM brands WHERE tenant_id = @Tenant AND id = @Brand;
             INSERT INTO tenant_domains (id, tenant_id, brand_id, host, kind, verified_at)
-              VALUES (UUID(), @Tenant, @brand, @host, 'custom', CURRENT_TIMESTAMP);
+              VALUES (UUID(), @Tenant, @newBrand, @host, 'custom', CURRENT_TIMESTAMP);
             """,
-            new { brand, ids.Tenant, ids.Brand, host, slug = $"premium-{brand[..8]}", name = $"{ids.Marker} Premium" });
+            // MySqlConnector matches parameter names case-insensitively: "brand" would clash with "Brand".
+            new { newBrand = brand, ids.Tenant, ids.Brand, host, slug = $"premium-{brand[..8]}", name = $"{ids.Marker} Premium" });
         return (brand, host);
     }
 
