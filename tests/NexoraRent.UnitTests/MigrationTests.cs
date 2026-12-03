@@ -23,6 +23,24 @@ public class MigrationTests
     }
 
     [Fact]
+    public void Every_new_table_uses_the_schema_collation()
+    {
+        // MySQL 8 refuses a foreign key between columns of different collations, and a table
+        // created without one gets the server default (utf8mb4_0900_ai_ci), not ours. MariaDB
+        // accepts it, so only CI would notice.
+        var tables = MigrationRunner.All
+            .SelectMany(migration => System.Text.RegularExpressions.Regex.Matches(
+                    migration.Sql, @"CREATE TABLE[^;]*;", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Select(match => (migration.Name, Table: match.Value)))
+            .ToList();
+
+        Assert.NotEmpty(tables);
+        Assert.All(tables, table => Assert.True(
+            table.Table.Contains("COLLATE=utf8mb4_unicode_ci", StringComparison.Ordinal),
+            $"{table.Name}: {table.Table[..Math.Min(60, table.Table.Length)]}"));
+    }
+
+    [Fact]
     public void The_lock_name_is_the_one_express_takes()
     {
         // createHash('sha256').update('drenas_rentacar').digest('hex').slice(0, 16) in migrate.js.

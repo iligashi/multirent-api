@@ -23,4 +23,6 @@ CREATE TABLE reservation_requests (
   KEY idx_reservation_requests_created (created_at),
   CONSTRAINT fk_reservation_requests_reservation FOREIGN KEY (tenant_id, reservation_id)
     REFERENCES reservations (tenant_id, id) ON DELETE CASCADE
-);
+-- The same charset and collation as reservations: MySQL 8 refuses a foreign key between
+-- columns that differ, and its default collation (utf8mb4_0900_ai_ci) is not ours.
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
