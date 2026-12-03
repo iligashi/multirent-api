@@ -15,6 +15,7 @@ public class MigrationTests
                 "005_booking_and_session_safety.sql", "006_admin_audit_change_summary.sql",
                 "007_tenancy_expand.sql", MigrationRunner.TenancyEnforceMigration, "009_customer_accounts_expand.sql", MigrationRunner.CustomerCutoverMigration,
                 MigrationRunner.CustomerContractMigration, "012_support_sessions.sql", "013_staff_mfa.sql", "014_brand_car_prices.sql",
+                "015_rental_drivers.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));

@@ -41,8 +41,11 @@ public static class SupportSessions
 
     private static readonly HashSet<string> EmptyPermissions = new(StringComparer.Ordinal);
 
+    // Every .read permission of the administrator except driver documents: a read-only session is
+    // for looking around a company, and licences and identity documents are not part of that (ADR 12).
     private static readonly HashSet<string> ReadPermissions = new(
-        RolePermissions.For([TenantRoles.Administrator]).Where(permission => permission.EndsWith(".read", StringComparison.Ordinal)),
+        RolePermissions.For([TenantRoles.Administrator])
+            .Where(permission => permission.EndsWith(".read", StringComparison.Ordinal) && permission != Permissions.CustomerDocumentsRead),
         StringComparer.Ordinal);
 
     private static readonly HashSet<string> WritePermissions = new(

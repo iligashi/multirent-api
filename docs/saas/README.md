@@ -89,9 +89,18 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    host, never the request. Car lists, filters, sorting, car pages and booking totals use it, and
    `reservations.brand_id` records which brand sold a booking. Staff manage overrides at
    `/admin/pricing/cars/{carId}/brands` (`pricing.read` / `pricing.manage`).
-   `BrandPricingApiTests` and the matrix cover it. Admin screen: next.
-2. **Next:** rental documents and driver checks with the Kosovo defaults below, then booking
-   concurrency (blueprint ADR-0006).
+   `BrandPricingApiTests` and the matrix cover it. Admin screen: done (car edit page).
+2. **Rental documents and driver checks:** API done
+   ([ADR 12](../adr/0012-rental-drivers-and-documents.md)), with the Kosovo defaults below.
+   `rental_drivers` holds each rental's primary and additional drivers; documents are checked on
+   save (age 21, licence held 2 years, category B, licence and ID valid until return) and a
+   reservation becomes `active` only when it has a primary driver and every driver passed.
+   `customers.documents.read` / `.manage` (owner and administrator only, never read-mode support
+   sessions); every view and change is audited; a daily job removes the personal fields a year
+   after the rental closes unless held. Routes under `/admin/reservations/{id}/drivers`;
+   `RentalDriverApiTests`, the support-session tests and the matrix cover it. Admin screen: the
+   reservation detail. Scans wait for file storage.
+3. **Next:** booking concurrency (blueprint ADR-0006).
 
 ## Decisions
 
@@ -108,6 +117,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [9](../adr/0009-platform-administration-and-support-access.md) | Platform roles, company lifecycle, audited support sessions; no super-admin bypass | ADR-0011 | accepted |
 | [10](../adr/0010-staff-mfa.md) | TOTP two-factor sign-in for staff, required for the platform | ADR-0011 | accepted |
 | [11](../adr/0011-per-brand-pricing.md) | Per-brand car prices from the storefront host | §19 Q1 | accepted |
+| [12](../adr/0012-rental-drivers-and-documents.md) | Rental drivers, document checks before pick-up, audited reads, one-year retention | §19 | accepted |
 
 Written in the phase that needs them: booking concurrency (blueprint ADR-0006, Phase 2),
 reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),

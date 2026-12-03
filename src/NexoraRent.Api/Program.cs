@@ -29,6 +29,7 @@ builder.Services.PostConfigure<DatabaseOptions>(options => LegacyEnvironment.App
 builder.Services.Configure<ImageStorageOptions>(builder.Configuration.GetSection("ImageStorage"));
 builder.Services.PostConfigure<ImageStorageOptions>(options => LegacyEnvironment.ApplyImageStorage(builder.Configuration, builder.Environment, options));
 builder.Services.AddSingleton<UploadGate>();
+builder.Services.AddHostedService<DriverDocumentRetention>();
 builder.Services.AddScoped<ImageUploader>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -107,6 +108,7 @@ v1.MapAdminNotificationEndpoints();
 v1.MapAdminExpenseEndpoints();
 v1.MapAdminMaintenanceEndpoints();
 v1.MapAdminCarEndpoints();
+v1.MapAdminDriverEndpoints();
 v1.MapAdminBlogEndpoints();
 v1.MapAdminDeliveryEndpoints();
 v1.MapAdminReservationEndpoints();

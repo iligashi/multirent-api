@@ -24,8 +24,12 @@ public class PermissionTests
     {
         var staff = RolePermissions.For([TenantRoles.LegacyOperationsStaff]);
 
-        // Every read, and the three areas staff could already change.
-        Assert.All(Permissions.All.Where(permission => permission.EndsWith(".read", StringComparison.Ordinal)), read => Assert.Contains(read, staff));
+        // Every read, and the three areas staff could already change. Driver documents are new
+        // and for owners and administrators only (ADR 12).
+        Assert.All(
+            Permissions.All.Where(permission => permission.EndsWith(".read", StringComparison.Ordinal) && permission != Permissions.CustomerDocumentsRead),
+            read => Assert.Contains(read, staff));
+        Assert.DoesNotContain(Permissions.CustomerDocumentsRead, staff);
         Assert.Contains(Permissions.ReservationsManage, staff);
         Assert.Contains(Permissions.DeliveriesManage, staff);
         Assert.Contains(Permissions.MessagesUpdate, staff);

@@ -36,6 +36,15 @@ public static class Permissions
     public const string StaffManage = "staff.manage";
 
     /// <summary>
+    /// See the drivers of a rental and their licence and identity documents (ADR 12). Owners and
+    /// administrators only; never in a read-only support session; every view is audited.
+    /// </summary>
+    public const string CustomerDocumentsRead = "customers.documents.read";
+
+    /// <summary>Record, change, remove and hold a rental's drivers and their documents (ADR 12).</summary>
+    public const string CustomerDocumentsManage = "customers.documents.manage";
+
+    /// <summary>
     /// See the platform's support sessions on the company (ADR 9): who looked, why and when. Owners
     /// and administrators only, never a support session itself; not a <c>.read</c> permission, so
     /// roles that read the whole admin area do not get it.
@@ -50,6 +59,7 @@ public static class Permissions
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
         ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, SupportSessionsView,
+        CustomerDocumentsRead, CustomerDocumentsManage,
     };
 }
 

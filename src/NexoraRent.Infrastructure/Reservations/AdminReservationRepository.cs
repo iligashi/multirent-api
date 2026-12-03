@@ -3,9 +3,11 @@ using Dapper;
 using MySqlConnector;
 using NexoraRent.Core;
 using NexoraRent.Core.Documents;
+using NexoraRent.Core.Drivers;
 using NexoraRent.Core.Loyalty;
 using NexoraRent.Core.Reservations;
 using NexoraRent.Infrastructure.Data;
+using NexoraRent.Infrastructure.Drivers;
 
 namespace NexoraRent.Infrastructure.Reservations;
 
@@ -146,6 +148,18 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
                     OverlapSql, new { tenantId, carId, id, pickup = current.PickupDate, dropoff = current.DropoffDate })) is not null)
             {
                 throw new ReservationException(ReservationFailure.Conflict, "Car is not available for selected dates");
+            }
+
+            // Keys are handed over only to checked drivers (ADR 12), against the rental's current dates.
+            if (status == "active" && current.Status != "active")
+            {
+                var drivers = await RentalDriverRepository.LoadAsync(connection, transaction, tenantId, id, cancellationToken);
+                var problems = DriverChecks.PickupProblems(
+                    drivers, DriverChecks.Day(current.PickupDate), DriverChecks.Day(current.DropoffDate), DriverCheckRules.Default);
+                if (problems.Count > 0)
+                {
+                    throw new ReservationException(ReservationFailure.Conflict, DriverChecks.PickupRefusal(problems));
+                }
             }
 
             await connection.ExecuteAsync(Command(

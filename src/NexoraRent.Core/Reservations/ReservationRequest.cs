@@ -12,8 +12,11 @@ public static class ReservationRequest
 {
     public const int MaxExtras = 20;
 
-    /// <summary>The statuses staff may book with; Express books <c>confirmed</c> when none is sent.</summary>
-    public static readonly IReadOnlyList<string> AdminStatuses = ["pending", "confirmed", "active"];
+    /// <summary>
+    /// The statuses staff may book with; Express books <c>confirmed</c> when none is sent. Not
+    /// <c>active</c>: keys are handed over only after the drivers are checked (ADR 12).
+    /// </summary>
+    public static readonly IReadOnlyList<string> AdminStatuses = ["pending", "confirmed"];
 
     private const string DateMessage = "Use a valid local date and time (YYYY-MM-DDTHH:mm:ss)";
     private const string AdminDefaultStatus = "confirmed";
