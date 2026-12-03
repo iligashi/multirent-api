@@ -20,7 +20,7 @@ public sealed class AdminBlogRepository(MySqlConnectionFactory connections) : IA
             """,
             new { tenantId },
             cancellationToken: cancellationToken));
-        return [.. posts];
+        return [.. posts.Select(BlogHtml.Clean)];
     }
 
     public async Task<BlogWrite> CreateAsync(string tenantId, NewBlogPost post, string authorId, CancellationToken cancellationToken)
@@ -94,7 +94,9 @@ public sealed class AdminBlogRepository(MySqlConnectionFactory connections) : IA
 
     private static string? Value(Core.FieldChange<string> change) => change.IsSet ? change.Value : null;
 
-    private static Task<BlogPostRow?> GetRowAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
-        connection.QuerySingleOrDefaultAsync<BlogPostRow>(new CommandDefinition(
-            "SELECT * FROM blog_posts WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken));
+    private static async Task<BlogPostRow?> GetRowAsync(MySqlConnection connection, string tenantId, string id, CancellationToken cancellationToken) =>
+        await connection.QuerySingleOrDefaultAsync<BlogPostRow>(new CommandDefinition(
+            "SELECT * FROM blog_posts WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) is { } post
+            ? BlogHtml.Clean(post)
+            : null;
 }

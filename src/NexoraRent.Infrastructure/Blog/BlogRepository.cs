@@ -32,7 +32,7 @@ public sealed class BlogRepository(MySqlConnectionFactory connections) : IBlogRe
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition(
             sql, new { tenantId, paging.Limit, paging.Offset }, cancellationToken: cancellationToken));
 
-        var posts = (await results.ReadAsync<BlogPost>()).AsList();
+        var posts = (await results.ReadAsync<BlogPost>()).Select(BlogHtml.Clean).ToList();
         var total = await results.ReadSingleAsync<int>();
         return new BlogPage(posts, total);
     }
@@ -45,7 +45,8 @@ public sealed class BlogRepository(MySqlConnectionFactory connections) : IBlogRe
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return await connection.QuerySingleOrDefaultAsync<BlogPost>(
+        var post = await connection.QuerySingleOrDefaultAsync<BlogPost>(
             new CommandDefinition(sql, new { tenantId, slug }, cancellationToken: cancellationToken));
+        return post is null ? null : BlogHtml.Clean(post);
     }
 }

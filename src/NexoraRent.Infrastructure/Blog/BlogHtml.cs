@@ -1,4 +1,5 @@
 using Ganss.Xss;
+using NexoraRent.Core.Blog;
 
 namespace NexoraRent.Infrastructure.Blog;
 
@@ -14,6 +15,12 @@ public static class BlogHtml
     private static readonly HtmlSanitizer Sanitizer = Create();
 
     public static string Sanitize(string html) => Sanitizer.Sanitize(html);
+
+    // Posts are also cleaned when read, so a post stored before sanitizing began is never served as
+    // it was written; the result is the same for a post that was already clean.
+    public static BlogPost Clean(BlogPost post) => post with { Content = Sanitize(post.Content) };
+
+    public static BlogPostRow Clean(BlogPostRow post) => post with { Content = Sanitize(post.Content) };
 
     private static HtmlSanitizer Create()
     {
