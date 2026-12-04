@@ -176,7 +176,8 @@ internal static class StaffMfaEndpoints
             await sessions.RevokeAsync(AuthTokens.Hash(current), cancellationToken);
         }
 
-        var accessToken = await signIn.IssueAsync(context, user, mfa: true, cancellationToken);
+        // Not a recent sign-in: only the new code was checked here, not the password (ADR 19).
+        var accessToken = await signIn.IssueAsync(context, user, mfa: true, passwordChecked: false, cancellationToken);
         return Results.Ok(new EnabledResponse(codes, user, accessToken));
     }
 

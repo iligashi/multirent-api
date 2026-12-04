@@ -54,6 +54,8 @@ public class StaffMfaApiTests(ApiFixture api)
             var recovery = enabledBody.GetProperty("recovery_codes").EnumerateArray().Select(code => code.GetString()!).ToList();
             Assert.Equal(RecoveryCodes.Count, recovery.Count);
             Assert.True(HasMfa(enabledBody.GetProperty("accessToken").GetString()!));
+            // Only the new code was checked, not the password: not a recent sign-in (ADR 19).
+            Assert.False(Payload(enabledBody.GetProperty("accessToken").GetString()!).TryGetProperty("auth_time", out _));
             Assert.Contains(StaffCookie, CookieHeader(enabled), StringComparison.Ordinal);
             Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(HttpMethod.Post, "/api/v1/auth/staff/mfa/setup", token)).StatusCode);
 
@@ -71,7 +73,9 @@ public class StaffMfaApiTests(ApiFixture api)
 
             var signedIn = await PostAsync("/api/v1/auth/staff/login/mfa", new { mfa_token = mfaToken, code = Totp.Code(secret, step + 1) });
             Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
-            Assert.True(HasMfa((await JsonAsync(signedIn)).GetProperty("accessToken").GetString()!));
+            var signedInToken = (await JsonAsync(signedIn)).GetProperty("accessToken").GetString()!;
+            Assert.True(HasMfa(signedInToken));
+            Assert.True(Payload(signedInToken).TryGetProperty("auth_time", out _));
 
             // A challenge is used once, and a refresh keeps the second factor.
             Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync("/api/v1/auth/staff/login/mfa", new { mfa_token = mfaToken, recovery_code = recovery[0] })).StatusCode);
@@ -198,12 +202,14 @@ public class StaffMfaApiTests(ApiFixture api)
         return header[(StaffCookie.Length + 1)..header.IndexOf(';', StringComparison.Ordinal)];
     }
 
-    private static bool HasMfa(string jwt)
+    private static bool HasMfa(string jwt) =>
+        Payload(jwt).TryGetProperty("amr", out var amr) && amr.EnumerateArray().Any(method => method.GetString() == "mfa");
+
+    private static JsonElement Payload(string jwt)
     {
         var part = jwt.Split('.')[1].Replace('-', '+').Replace('_', '/');
         part = part.PadRight(part.Length + ((4 - (part.Length % 4)) % 4), '=');
-        var payload = JsonElement.Parse(Convert.FromBase64String(part));
-        return payload.TryGetProperty("amr", out var amr) && amr.EnumerateArray().Any(method => method.GetString() == "mfa");
+        return JsonElement.Parse(Convert.FromBase64String(part));
     }
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) =>

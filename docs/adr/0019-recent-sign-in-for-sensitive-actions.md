@@ -13,9 +13,10 @@ only role grants exist so far (ADR 17).
 
 ### A recent sign-in
 
-- A staff access token issued right after the credentials were checked carries `auth_time`: every
-  new staff session (sign-in, the two-factor step, turning two-factor sign-in on), and
-  re-authentication below. An access token from a refresh has none, and neither do customers',
+- A staff access token issued right after the password was checked carries `auth_time`: sign-in
+  (with its two-factor step) and re-authentication below. Turning two-factor sign-in on starts a
+  new session without one: it proves only the new code, which someone holding a stolen session
+  could set up. An access token from a refresh has none, and neither do customers',
   which have no sensitive actions.
 - A sign-in is **recent** for 5 minutes after `auth_time` (a minute of clock skew is allowed).
 - `POST /auth/staff/reauthenticate` with `{ "password" }`, and `code` or `recovery_code` when
