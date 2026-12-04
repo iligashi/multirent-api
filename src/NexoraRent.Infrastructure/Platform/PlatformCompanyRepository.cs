@@ -237,9 +237,10 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
                 transaction, cancellationToken: cancellationToken));
         }
 
-        var membershipId = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT id FROM tenant_memberships WHERE tenant_id = @TenantId AND user_id = @userId FOR UPDATE",
+        var membership = await connection.QuerySingleOrDefaultAsync<MembershipRow>(new CommandDefinition(
+            "SELECT id, status FROM tenant_memberships WHERE tenant_id = @TenantId AND user_id = @userId FOR UPDATE",
             new { invitation.TenantId, userId }, transaction, cancellationToken: cancellationToken));
+        var membershipId = membership?.Id;
         if (membershipId is null)
         {
             membershipId = Guid.NewGuid().ToString();
@@ -249,8 +250,16 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
         }
         else
         {
+            // Someone who was removed comes back with only the invitation's role and no branch
+            // limits of before (ADR 17); an active member keeps theirs and gains the role.
+            var reset = membership!.Status == "active"
+                ? string.Empty
+                : """
+                  DELETE FROM membership_role_assignments WHERE tenant_id = @TenantId AND membership_id = @membershipId;
+                  DELETE FROM membership_branch_scopes WHERE tenant_id = @TenantId AND membership_id = @membershipId;
+                  """;
             await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE tenant_memberships SET status = 'active', permissions_version = permissions_version + 1 WHERE tenant_id = @TenantId AND id = @membershipId",
+                reset + "UPDATE tenant_memberships SET status = 'active', permissions_version = permissions_version + 1 WHERE tenant_id = @TenantId AND id = @membershipId",
                 new { membershipId, invitation.TenantId }, transaction, cancellationToken: cancellationToken));
         }
 
@@ -310,6 +319,12 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
             """,
             new { actor.RequestId, actor.UserId, action, tenantId, reason, summary = JsonSerializer.Serialize(summary) },
             transaction, cancellationToken: cancellationToken));
+
+    private sealed class MembershipRow
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Status { get; init; } = string.Empty;
+    }
 
     private sealed class TenantRow
     {

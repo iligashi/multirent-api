@@ -46,10 +46,11 @@ public class SupportSessionTests
         var write = SupportSessions.PermissionsFor(SupportSessions.Write);
 
         Assert.DoesNotContain(Permissions.StaffManage, write);
+        Assert.DoesNotContain(Permissions.StaffOwnersManage, write);
         Assert.DoesNotContain(Permissions.SupportSessionsView, write);
         Assert.Contains(Permissions.FleetManage, write);
         Assert.Contains(Permissions.ReservationsManage, write);
-        Assert.Equal(Permissions.All.Count - 2, write.Count);
+        Assert.Equal(Permissions.All.Count - 3, write.Count);
     }
 
     [Fact]

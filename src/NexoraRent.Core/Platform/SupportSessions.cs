@@ -49,7 +49,7 @@ public static class SupportSessions
         StringComparer.Ordinal);
 
     private static readonly HashSet<string> WritePermissions = new(
-        RolePermissions.For([TenantRoles.Administrator]).Except([Permissions.StaffManage, Permissions.SupportSessionsView]),
+        RolePermissions.For([TenantRoles.Administrator]).Except([Permissions.StaffManage, Permissions.StaffOwnersManage, Permissions.SupportSessionsView]),
         StringComparer.Ordinal);
 }
 

@@ -24,7 +24,7 @@ JSON, so the Next.js frontend did not change.
 | `/api/v1/reservations`, `/reviews` | Bookings as a guest or signed-in customer (extras, seasonal and dynamic prices), cancel, review a completed booking |
 | `/api/v1/auth` | Register, login, refresh-token rotation, logout (all sessions), profile, loyalty |
 | `/api/v1/contact` | Contact form |
-| `/api/v1/admin/*` | Staff, manager and owner roles: dashboard and revenue, reservations (calendar, status, extensions, invoice PDF), cars and images, branches and the branches each brand offers, customers, messages, reviews, blog, pricing, loyalty, notifications, expenses, maintenance, deliveries, settings. Every write is audited |
+| `/api/v1/admin/*` | Staff, manager and owner roles: dashboard and revenue, reservations (calendar, status, extensions, invoice PDF), cars and images, branches and the branches each brand offers, customers, messages, reviews, blog, pricing, loyalty, notifications, expenses, maintenance, deliveries, settings, and the company's own staff (invitations, roles, access). Every write is audited |
 | `/api/v1/upload`, `POST /admin/cars/{id}/images` | Image uploads: resized WebP without metadata, stored in S3-compatible storage |
 | `/api/v1/admin/reservations/{id}/drivers/{driverId}/scans` | Scans of driver documents, opt-in per company: re-encoded, kept in a private bucket (`DOCUMENT_STORAGE_BUCKET`), served only through the API with `no-store`, every read audited, deleted 90 days after the rental closes |
 | `/api/health` | Database health |

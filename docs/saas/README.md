@@ -12,7 +12,7 @@ folder holds the decisions we take from it and where the work stands.
 | 0 | Architecture decisions (ADRs, ownership map) | done (#21) |
 | 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); platform administration: companies, audit, support sessions, staff MFA, audit viewer, platform staff roles; security review (December 2026): blog post HTML sanitized, platform staff can no longer be invited as a company's owner |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | in progress: per-brand prices, rental drivers, booking concurrency, branches, document scans, and car and brand branches done (see below) |
-| 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | |
+| 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | in progress: company staff management done (see below) |
 | 4 | Finance and platform billing | |
 | 5 | Tenant onboarding, branding, custom domains | |
 | 6 | Enterprise readiness | |
@@ -136,6 +136,19 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    car writes. `BranchLinkApiTests` and the matrix cover it. Admin screens: the car form and
    Branches.
 
+### Phase 3: staff operations and RBAC
+
+1. **Company staff:** done ([ADR 17](../adr/0017-company-staff-management.md)). With
+   `staff.manage`, a company lists its staff and open invitations, invites someone with a role
+   (the link is shown once until the API sends email), replaces a member's roles, and suspends,
+   reactivates or removes them (`/admin/staff`). Owners are managed only by owners
+   (`staff.owners.manage`), nobody changes their own roles or access, platform staff never join,
+   and a removed member comes back with only the role of a new invitation. `StaffApiTests` and the
+   matrix cover it. Admin screen: Staff.
+2. **Branch scopes:** next.
+3. **Sensitive actions:** a recent sign-in, and a second approver where marked, for granting the
+   owner role and the other actions of blueprint section 4.5.
+
 ## Decisions
 
 | ADR | Decision | Blueprint | Status |
@@ -156,6 +169,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [14](../adr/0014-branches.md) | `locations` become company-managed `branches`; closed, never deleted | data ownership map | accepted |
 | [15](../adr/0015-private-document-storage.md) | Document scans in a private bucket, served only through the API, opt-in, 90-day retention | 0009 | accepted |
 | [16](../adr/0016-car-and-brand-branches.md) | A car's home branch; a brand offers chosen branches (none chosen = all) and the cars based there | ADR 3 | accepted |
+| [17](../adr/0017-company-staff-management.md) | A company invites and manages its own staff; owners only by owners, nobody changes themselves | ADR-0004 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
