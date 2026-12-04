@@ -13,9 +13,10 @@ only role grants exist so far (ADR 17).
 
 ### A recent sign-in
 
-- An access token issued right after the credentials were checked carries `auth_time`: every new
-  session (sign-up, sign-in, the two-factor step, turning two-factor sign-in on), and
-  re-authentication below. An access token from a refresh has none.
+- A staff access token issued right after the credentials were checked carries `auth_time`: every
+  new staff session (sign-in, the two-factor step, turning two-factor sign-in on), and
+  re-authentication below. An access token from a refresh has none, and neither do customers',
+  which have no sensitive actions.
 - A sign-in is **recent** for 5 minutes after `auth_time` (a minute of clock skew is allowed).
 - `POST /auth/staff/reauthenticate` with `{ "password" }`, and `code` or `recovery_code` when
   two-factor sign-in is on, answers `{ "accessToken" }`: the same session, now recent. The refresh

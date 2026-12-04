@@ -341,7 +341,8 @@ internal sealed class SignIn(AuthTokens tokens, RefreshCookie cookie, IRefreshSe
         await sessions.CreateAsync(refresh.Session, cancellationToken);
         cookie.Write(context.Response, refresh.Token, user.Subject);
         // Every new session follows a credential check (sign-up, sign-in, the second step, enabling
-        // two-factor sign-in), so its first access token counts as a recent sign-in (ADR 19).
-        return tokens.CreateAccessToken(user, mfa, credentialsChecked: true);
+        // two-factor sign-in), so a staff session's first access token counts as a recent sign-in
+        // (ADR 19). Customers have no sensitive actions; their tokens stay as they were.
+        return tokens.CreateAccessToken(user, mfa, credentialsChecked: user.Subject == SubjectType.Staff);
     }
 }
