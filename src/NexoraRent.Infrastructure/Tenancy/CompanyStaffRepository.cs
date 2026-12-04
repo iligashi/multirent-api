@@ -79,10 +79,10 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             return new StaffInvite(StaffChangeStatus.AlreadyMember);
         }
 
-        // Replacing an owner's invitation would take it back, which only owners may do.
-        if (facts.OwnerInvited != 0 && !actor.ManagesOwners)
+        // Replacing an owner's invitation would take it back, which only owners may do, recently signed in.
+        if (CompanyStaffRules.CheckOwner(actor, facts.OwnerInvited != 0) is not StaffChangeStatus.Changed and var ownerRefused)
         {
-            return new StaffInvite(StaffChangeStatus.OwnersOnly);
+            return new StaffInvite(ownerRefused);
         }
 
         var id = Guid.NewGuid().ToString();

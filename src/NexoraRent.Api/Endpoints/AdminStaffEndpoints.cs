@@ -20,6 +20,7 @@ internal static class AdminStaffEndpoints
     private const string RoleNotAllowed = "role_keys must be standard roles that can be given";
     private const string OwnerUnscoped = "An owner always works across the whole company";
     private const string BranchNotFound = "branch_ids must be branches of this company";
+    private const string RecentSignInRequired = "Confirm your password to change an owner";
 
     public static RouteGroupBuilder MapAdminStaffEndpoints(this RouteGroupBuilder api)
     {
@@ -137,7 +138,7 @@ internal static class AdminStaffEndpoints
     private static StaffActor Actor(HttpContext context)
     {
         var staff = context.Staff();
-        return new StaffActor(staff.MembershipId, staff.Has(Permissions.StaffOwnersManage));
+        return new StaffActor(staff.MembershipId, staff.Has(Permissions.StaffOwnersManage), context.SignedInRecently());
     }
 
     private static IResult Changed(HttpContext context, StaffChange result) =>
@@ -155,6 +156,8 @@ internal static class AdminStaffEndpoints
         StaffChangeStatus.RoleNotAllowed => ErrorHandling.Error(StatusCodes.Status400BadRequest, RoleNotAllowed),
         StaffChangeStatus.OwnerUnscoped => ErrorHandling.Error(StatusCodes.Status409Conflict, OwnerUnscoped),
         StaffChangeStatus.BranchNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, BranchNotFound),
+        // The admin app asks for the password (POST /auth/staff/reauthenticate) and sends the change again (ADR 19).
+        StaffChangeStatus.RecentSignInRequired => ErrorHandling.Error(StatusCodes.Status403Forbidden, RecentSignInRequired, "recent_sign_in_required"),
         _ => throw new InvalidOperationException($"Unknown staff change status {status}"),
     };
 

@@ -272,7 +272,8 @@ public class AuthSessionApiTests(ApiFixture api)
         var body = await ReadAsync(login);
         Assert.Equal("staff", body.GetProperty("user").GetProperty("role").GetString());
         var payload = DecodePayload(body.GetProperty("accessToken").GetString()!);
-        Assert.Equal(["exp", "iat", "typ", "userId"], payload.EnumerateObject().Select(p => p.Name).Order());
+        // auth_time: signed in just now, a recent sign-in for sensitive actions (ADR 19).
+        Assert.Equal(["auth_time", "exp", "iat", "typ", "userId"], payload.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal("staff", payload.GetProperty("typ").GetString());
         Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(body.GetProperty("accessToken").GetString()!)).StatusCode);
 
@@ -285,6 +286,8 @@ public class AuthSessionApiTests(ApiFixture api)
         Assert.Equal("Invalid refresh token", (await ReadAsync(asCustomer)).GetProperty("error").GetString());
         var renewed = await SendWithCookieAsync("/api/v1/auth/staff/refresh", token, ApiFixture.ClientOrigin, RefreshCookie.Staff);
         Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        // A refreshed token is not a recent sign-in.
+        Assert.False(DecodePayload((await ReadAsync(renewed)).GetProperty("accessToken").GetString()!).TryGetProperty("auth_time", out _));
 
         var customerToken = RefreshToken(await RegisterAsync(NewEmail()));
         var crossed = await SendWithCookieAsync("/api/v1/auth/staff/refresh", customerToken, ApiFixture.ClientOrigin, RefreshCookie.Staff);

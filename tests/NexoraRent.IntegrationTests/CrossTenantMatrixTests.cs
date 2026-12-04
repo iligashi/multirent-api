@@ -245,6 +245,7 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/auth/staff/mfa/enable"] = "The caller's own two-factor settings (ADR 10).",
         ["POST /api/v1/auth/staff/mfa/recovery-codes"] = "The caller's own two-factor settings (ADR 10).",
         ["POST /api/v1/auth/staff/mfa/disable"] = "The caller's own two-factor settings (ADR 10).",
+        ["POST /api/v1/auth/staff/reauthenticate"] = "Checks the caller's own password and issues their own access token (ADR 19). RecentSignInApiTests.",
         ["POST /api/v1/auth/logout-all"] = "Ends only the caller's own sessions.",
         ["PUT /api/v1/auth/me"] = "Changes only the caller's own account.",
         ["GET /api/v1/auth/staff/access"] = "Lists only the caller's own memberships and platform roles: StaffAccessApiTests.",

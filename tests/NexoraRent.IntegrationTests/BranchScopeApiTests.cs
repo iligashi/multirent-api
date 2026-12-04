@@ -23,7 +23,7 @@ public class BranchScopeApiTests(ApiFixture api)
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
-        var owner = TestData.AccessToken(world.Ids.Owner);
+        var owner = TestData.RecentToken(world.Ids.Owner);
         var email = $"scoped-{Guid.NewGuid():N}@example.test";
         try
         {
@@ -80,7 +80,7 @@ public class BranchScopeApiTests(ApiFixture api)
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
-        var owner = TestData.AccessToken(world.Ids.Owner);
+        var owner = TestData.RecentToken(world.Ids.Owner);
         var adminEmail = $"admin-{Guid.NewGuid():N}@example.test";
         var ownerEmail = $"owner-{Guid.NewGuid():N}@example.test";
         var agentEmail = $"agent-{Guid.NewGuid():N}@example.test";

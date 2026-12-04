@@ -94,5 +94,27 @@ public class StaffMfaTests
         Assert.Null(MfaRequest.ReadCode(Json("{}")).Code);
     }
 
+    [Fact]
+    public void A_reauthentication_needs_the_password_and_takes_one_code_at_most()
+    {
+        var (password, proof, _) = MfaRequest.ReadReauthenticate(Json("""{"password":"secret"}"""));
+        Assert.Equal("secret", password);
+        Assert.Null(proof);
+        Assert.Equal("123456", MfaRequest.ReadReauthenticate(Json("""{"password":"secret","code":"123456"}""")).Proof!.Code);
+        Assert.Null(MfaRequest.ReadReauthenticate(Json("""{"code":"123456"}""")).Password);
+        Assert.Null(MfaRequest.ReadReauthenticate(Json("""{"password":"secret","code":"123456","recovery_code":"abcd-efgh"}""")).Password);
+    }
+
+    [Fact]
+    public void A_sign_in_is_recent_for_five_minutes()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 10, 0, 0, TimeSpan.Zero);
+        Assert.True(RecentSignIn.IsRecent(now.AddMinutes(-5), now));
+        Assert.False(RecentSignIn.IsRecent(now.AddMinutes(-5).AddSeconds(-1), now));
+        Assert.True(RecentSignIn.IsRecent(now.AddSeconds(30), now));
+        Assert.False(RecentSignIn.IsRecent(now.AddMinutes(2), now));
+        Assert.False(RecentSignIn.IsRecent(null, now));
+    }
+
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 }

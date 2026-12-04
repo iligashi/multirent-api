@@ -332,14 +332,20 @@ internal sealed record SignedIn(User User, [property: JsonPropertyName("accessTo
 internal sealed class SignIn(AuthTokens tokens, RefreshCookie cookie, IRefreshSessionRepository sessions)
 {
     public async Task<IResult> StartAsync(HttpContext context, User user, int statusCode, CancellationToken cancellationToken, bool mfa = false) =>
-        Results.Json(new SignedIn(user, await IssueAsync(context, user, mfa, cancellationToken)), statusCode: statusCode);
+        Results.Json(new SignedIn(user, await IssueAsync(context, user, mfa, passwordChecked: true, cancellationToken)), statusCode: statusCode);
 
     /// <summary>Stores the refresh session, writes its cookie and returns the access token.</summary>
-    public async Task<string> IssueAsync(HttpContext context, User user, bool mfa, CancellationToken cancellationToken)
+    /// <param name="passwordChecked">
+    /// The password was checked for this session just now (sign-in, sign-up, the second sign-in step
+    /// that follows it). Only then is a staff token a recent sign-in (ADR 19); turning two-factor
+    /// sign-in on proves only the new code, which a stolen session could set up.
+    /// </param>
+    public async Task<string> IssueAsync(HttpContext context, User user, bool mfa, bool passwordChecked, CancellationToken cancellationToken)
     {
         var refresh = tokens.CreateRefreshToken(user, mfa);
         await sessions.CreateAsync(refresh.Session, cancellationToken);
         cookie.Write(context.Response, refresh.Token, user.Subject);
-        return tokens.CreateAccessToken(user, mfa);
+        // Customers have no sensitive actions; their tokens stay as they were.
+        return tokens.CreateAccessToken(user, mfa, credentialsChecked: passwordChecked && user.Subject == SubjectType.Staff);
     }
 }
