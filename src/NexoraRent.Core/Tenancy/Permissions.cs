@@ -36,6 +36,12 @@ public static class Permissions
     public const string StaffManage = "staff.manage";
 
     /// <summary>
+    /// Invite an owner, grant or take away the owner role, and change an owner's roles or status
+    /// (ADR 17). Owners only, so administrators manage everyone but the owners.
+    /// </summary>
+    public const string StaffOwnersManage = "staff.owners.manage";
+
+    /// <summary>
     /// See the drivers of a rental and their licence and identity documents (ADR 12). Owners and
     /// administrators only; never in a read-only support session; every view is audited.
     /// </summary>
@@ -58,7 +64,7 @@ public static class Permissions
         FleetRead, FleetManage, MediaUpload, ReservationsRead, ReservationsManage, DeliveriesRead,
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
-        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, SupportSessionsView,
+        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, StaffOwnersManage, SupportSessionsView,
         CustomerDocumentsRead, CustomerDocumentsManage,
     };
 }
@@ -77,7 +83,7 @@ public static class RolePermissions
     private static readonly Dictionary<string, IReadOnlySet<string>> ByRole = new(StringComparer.Ordinal)
     {
         [TenantRoles.Owner] = Set(Permissions.All),
-        [TenantRoles.Administrator] = Set(Permissions.All),
+        [TenantRoles.Administrator] = Set(Permissions.All.Except([Permissions.StaffOwnersManage])),
 
         // Exactly what users.role = 'staff' could do before roles moved to memberships: read the
         // whole admin area, and run reservations, deliveries and the message inbox.

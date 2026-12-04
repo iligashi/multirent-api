@@ -107,6 +107,7 @@ var v1 = app.MapGroup("/api/v1");
 v1.MapCarEndpoints();
 v1.MapCatalogEndpoints();
 v1.MapAdminBrandEndpoints();
+v1.MapAdminStaffEndpoints();
 v1.MapBlogEndpoints();
 v1.MapReservationEndpoints();
 v1.MapReviewEndpoints();

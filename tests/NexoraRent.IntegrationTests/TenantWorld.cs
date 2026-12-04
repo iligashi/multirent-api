@@ -42,6 +42,8 @@ internal sealed class TenantWorld : IAsyncDisposable
             Host = $"matrix-{tag}.example.test",
             Brand = New(),
             Owner = New(),
+            Membership = New(),
+            Invitation = New(),
             Customer = New(),
             CustomerEmail = $"matrix-{tag}@example.test",
             Car = New(),
@@ -78,6 +80,8 @@ internal sealed class TenantWorld : IAsyncDisposable
             INSERT INTO users (id, email, password_hash, first_name, last_name) VALUES (@Owner, @OwnerEmail, 'x', @Marker, 'Owner');
             INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES (@Membership, @Tenant, @Owner, 'active');
             INSERT INTO membership_role_assignments (tenant_id, membership_id, role_key) VALUES (@Tenant, @Membership, 'tenant_owner');
+            INSERT INTO tenant_invitations (id, tenant_id, email, role_key, token_hash, invited_by, expires_at)
+              VALUES (@Invitation, @Tenant, @InvitationEmail, 'reservation_agent', @InvitationHash, @Owner, UTC_TIMESTAMP() + INTERVAL 7 DAY);
             INSERT INTO customer_accounts (id, tenant_id, email, password_hash, first_name, last_name, phone)
               VALUES (@Customer, @Tenant, @CustomerEmail, @PasswordHash, @Marker, 'Customer', '+38344999000');
 
@@ -137,7 +141,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             """,
             new
             {
-                ids.Tenant, ids.Marker, ids.Host, ids.Owner, ids.Customer, ids.CustomerEmail, ids.Car, ids.CarSlug, ids.Image,
+                ids.Tenant, ids.Marker, ids.Host, ids.Owner, ids.Membership, ids.Invitation, ids.Customer, ids.CustomerEmail, ids.Car, ids.CarSlug, ids.Image,
                 ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Driver, ids.Scan, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
                 ids.Expense, ids.MaintenanceType, ids.MaintenanceRecord, ids.LoyaltyAccount, ids.Reward, ids.Template, ids.Rule, ids.Delivery,
                 Slug = $"matrix-{tag}",
@@ -149,7 +153,8 @@ internal sealed class TenantWorld : IAsyncDisposable
                 LegalEntity = New(),
                 ids.Brand,
                 Domain = New(),
-                Membership = New(),
+                InvitationEmail = $"{ids.Marker}@example.test",
+                InvitationHash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
                 Season = New(),
                 ReservationExtra = New(),
                 LoyaltyTransaction = New(),
@@ -230,6 +235,12 @@ internal sealed record TenantIds
     public string Brand { get; init; } = "";
 
     public string Owner { get; init; } = "";
+
+    /// <summary>The owner's membership.</summary>
+    public string Membership { get; init; } = "";
+
+    /// <summary>An open staff invitation (ADR 17).</summary>
+    public string Invitation { get; init; } = "";
     public string Customer { get; init; } = "";
     public string CustomerEmail { get; init; } = "";
     public string Car { get; init; } = "";

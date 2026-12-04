@@ -189,7 +189,7 @@ internal static class AuthEndpoints
         return result.Status switch
         {
             InvitationAcceptStatus.Invalid => ErrorHandling.Error(StatusCodes.Status400BadRequest, "This invitation is invalid, used or expired"),
-            InvitationAcceptStatus.PlatformStaff => ErrorHandling.Error(StatusCodes.Status409Conflict, "Platform staff cannot accept a company owner invitation"),
+            InvitationAcceptStatus.PlatformStaff => ErrorHandling.Error(StatusCodes.Status409Conflict, "Platform staff cannot join a company; they reach it through support sessions"),
             InvitationAcceptStatus.WrongPassword => ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Wrong password for the existing account of this email"),
             InvitationAcceptStatus.DetailsRequired => ErrorHandling.Error(StatusCodes.Status400BadRequest,
                 $"first_name, last_name and a password of at least {CompanyRequest.MinNewPasswordLength} characters are required for a new account"),
