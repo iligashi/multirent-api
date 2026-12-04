@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -30,6 +31,13 @@ internal static class TestData
     /// <summary>A staff access token (<c>typ</c> <c>staff</c>) for a <c>users</c> id.</summary>
     public static string AccessToken(string userId, TimeSpan? lifetime = null, string secret = ApiFixture.JwtSecret) =>
         Token([new Claim("userId", userId), new Claim("typ", "staff")], lifetime, secret);
+
+    /// <summary>A staff access token issued right after a credential check (<c>auth_time</c>, ADR 19), <paramref name="signedInAgo"/> ago.</summary>
+    public static string RecentToken(string userId, TimeSpan? signedInAgo = null) =>
+        Token(
+            [new Claim("userId", userId), new Claim("typ", "staff"),
+             new Claim("auth_time", (DateTimeOffset.UtcNow - (signedInAgo ?? TimeSpan.Zero)).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64)],
+            null, ApiFixture.JwtSecret);
 
     /// <summary>A staff access token of a session that began with a second factor (<c>amr: ["mfa"]</c>, ADR 10).</summary>
     public static string MfaToken(string userId) =>

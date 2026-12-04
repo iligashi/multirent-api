@@ -340,6 +340,8 @@ internal sealed class SignIn(AuthTokens tokens, RefreshCookie cookie, IRefreshSe
         var refresh = tokens.CreateRefreshToken(user, mfa);
         await sessions.CreateAsync(refresh.Session, cancellationToken);
         cookie.Write(context.Response, refresh.Token, user.Subject);
-        return tokens.CreateAccessToken(user, mfa);
+        // Every new session follows a credential check (sign-up, sign-in, the second step, enabling
+        // two-factor sign-in), so its first access token counts as a recent sign-in (ADR 19).
+        return tokens.CreateAccessToken(user, mfa, credentialsChecked: true);
     }
 }

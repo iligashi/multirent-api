@@ -283,6 +283,32 @@ public static class MfaRequest
         return v.IsValid ? (new MfaDisableInput(password!, proof!), v.Issues) : (null, v.Issues);
     }
 
+    /// <summary>
+    /// A re-authentication (ADR 19): the password, and a code or a recovery code, which is needed
+    /// only when two-factor sign-in is on (null when neither is sent).
+    /// </summary>
+    public static (string? Password, MfaProof? Proof, IReadOnlyList<ValidationIssue> Issues) ReadReauthenticate(JsonElement body)
+    {
+        var v = new JsonValidator();
+        var password = v.ReadString(body, "password", new StringRules { MinLength = 1, MaxLength = 72 });
+        var code = v.ReadString(body, "code", Code);
+        var recovery = v.ReadString(body, "recovery_code", Code);
+        if (!v.Aborted && !string.IsNullOrEmpty(code) && !string.IsNullOrEmpty(recovery))
+        {
+            v.AddIssue("code", "Send either code or recovery_code");
+        }
+
+        if (!v.IsValid)
+        {
+            return (null, null, v.Issues);
+        }
+
+        var proof = string.IsNullOrEmpty(code) && string.IsNullOrEmpty(recovery)
+            ? null
+            : new MfaProof(string.IsNullOrEmpty(code) ? null : code, string.IsNullOrEmpty(recovery) ? null : recovery);
+        return (password, proof, v.Issues);
+    }
+
     private static MfaProof? ReadProof(JsonValidator v, JsonElement body)
     {
         var code = v.ReadString(body, "code", Code);

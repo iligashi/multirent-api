@@ -9,7 +9,7 @@ public class CompanyStaffTests
     private const string Me = "me";
     private const string Them = "them";
 
-    private static readonly StaffActor Owner = new(Me, ManagesOwners: true);
+    private static readonly StaffActor Owner = new(Me, ManagesOwners: true, SignedInRecently: true);
     private static readonly StaffActor Admin = new(Me, ManagesOwners: false);
     private static readonly string[] TwoBranches = ["b1", "b2"];
     private static readonly string[] SortedBranches = ["a", "b"];
@@ -20,7 +20,24 @@ public class CompanyStaffTests
     [InlineData(false, TenantRoles.Administrator, StaffChangeStatus.Changed)]
     [InlineData(false, TenantRoles.ReservationAgent, StaffChangeStatus.Changed)]
     public void Only_owners_invite_owners(bool managesOwners, string role, StaffChangeStatus expected) =>
-        Assert.Equal(expected, CompanyStaffRules.CheckInvitation(new StaffActor(Me, managesOwners), role));
+        Assert.Equal(expected, CompanyStaffRules.CheckInvitation(new StaffActor(Me, managesOwners, SignedInRecently: true), role));
+
+    [Fact]
+    public void Owner_changes_need_a_recent_sign_in()
+    {
+        var stale = Owner with { SignedInRecently = false };
+        Assert.Equal(StaffChangeStatus.RecentSignInRequired, CompanyStaffRules.CheckInvitation(stale, TenantRoles.Owner));
+        Assert.Equal(StaffChangeStatus.Changed, CompanyStaffRules.CheckInvitation(stale, TenantRoles.Accountant));
+        Assert.Equal(StaffChangeStatus.RecentSignInRequired, CompanyStaffRules.CheckChange(stale, Them, [TenantRoles.Accountant], [TenantRoles.Owner]));
+        Assert.Equal(StaffChangeStatus.RecentSignInRequired, CompanyStaffRules.CheckChange(stale, Them, [TenantRoles.Owner], newRoles: null));
+        Assert.Equal(StaffChangeStatus.Changed, CompanyStaffRules.CheckChange(stale, Them, [TenantRoles.Accountant], [TenantRoles.FinanceManager]));
+
+        // Refusals that do not depend on it come first.
+        Assert.Equal(StaffChangeStatus.Self, CompanyStaffRules.CheckChange(stale, Me, [TenantRoles.Owner], newRoles: null));
+        Assert.Equal(StaffChangeStatus.OwnersOnly, CompanyStaffRules.CheckChange(Admin, Them, [TenantRoles.Owner], newRoles: null));
+        Assert.Equal(StaffChangeStatus.OwnerUnscoped, CompanyStaffRules.CheckScope(stale, Them, [TenantRoles.Owner], ["b1"]));
+        Assert.Equal(StaffChangeStatus.RecentSignInRequired, CompanyStaffRules.CheckScope(stale, Them, [TenantRoles.Owner], []));
+    }
 
     [Fact]
     public void Nobody_changes_themselves()

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using NexoraRent.Core.Users;
@@ -13,6 +14,7 @@ internal static class JwtSetup
 {
     private const string UserItemKey = "nexora.user";
     private const string MfaItemKey = "nexora.mfa";
+    private const string AuthTimeItemKey = "nexora.auth_time";
 
     public static IServiceCollection AddJwtAuthentication(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
@@ -53,6 +55,12 @@ internal static class JwtSetup
 
     /// <summary>Whether the access token is from a session started with a second factor (ADR 10).</summary>
     public static bool SignedInWithMfa(this HttpContext context) => context.Items[MfaItemKey] is true;
+
+    /// <summary>Whether the access token's credentials were checked within <see cref="RecentSignIn.Window"/> (ADR 19).</summary>
+    public static bool SignedInRecently(this HttpContext context) =>
+        RecentSignIn.IsRecent(
+            context.Items[AuthTimeItemKey] as DateTimeOffset?,
+            context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
 
     /// <summary>
     /// Express only accepts <c>Bearer &lt;token&gt;</c> with that exact casing and takes the
@@ -96,6 +104,10 @@ internal static class JwtSetup
 
         context.HttpContext.Items[UserItemKey] = user;
         context.HttpContext.Items[MfaItemKey] = principal!.FindAll(AuthTokens.MethodsClaim).Any(claim => claim.Value == AuthTokens.MfaMethod);
+        if (long.TryParse(principal.FindFirst(AuthTokens.AuthTimeClaim)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var authTime))
+        {
+            context.HttpContext.Items[AuthTimeItemKey] = DateTimeOffset.FromUnixTimeSeconds(authTime);
+        }
     }
 
     /// <summary>Returns the same 401 messages as the Express <c>authenticate</c> middleware.</summary>

@@ -24,6 +24,12 @@ internal static class StaffMfaEndpoints
         mfa.MapPost("/enable", EnableAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("EnableStaffMfa");
         mfa.MapPost("/recovery-codes", ReplaceRecoveryCodesAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("ReplaceStaffMfaRecoveryCodes");
         mfa.MapPost("/disable", DisableAsync).RequireRateLimiting(RateLimiting.AuthPolicy).WithName("DisableStaffMfa");
+
+        // A recent sign-in for sensitive actions (ADR 19), without starting a new session.
+        auth.MapPost("/staff/reauthenticate", ReauthenticateAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(RateLimiting.AuthPolicy)
+            .WithName("ReauthenticateStaff");
         return auth;
     }
 
@@ -259,6 +265,62 @@ internal static class StaffMfaEndpoints
     }
 
     /// <summary>
+    /// Checks the password again, and the second factor when it is on, and answers with an access
+    /// token of the same session that counts as a recent sign-in (ADR 19). The refresh token and its
+    /// cookie are unchanged: a refreshed access token is not recent, so the check is needed again later.
+    /// </summary>
+    private static async Task<IResult> ReauthenticateAsync(
+        HttpContext context, IStaffMfaRepository repository, MfaProtection protection, IUserRepository users,
+        IPasswordHasher passwords, AuthTokens tokens, TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (StaffOnly(context) is { } refused)
+        {
+            return refused;
+        }
+
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (password, proof, issues) = MfaRequest.ReadReauthenticate(body);
+        if (password is null)
+        {
+            return ErrorHandling.ValidationFailed(issues);
+        }
+
+        var user = context.CurrentUser()!;
+        var credentials = await users.GetCredentialsByEmailAsync(user.Email, cancellationToken);
+        if (credentials is null || credentials.User.Id != user.Id || !passwords.Verify(password, credentials.PasswordHash))
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, "Wrong password", "wrong_password");
+        }
+
+        var settings = await repository.GetAsync(user.Id, cancellationToken);
+        if (settings is { Enabled: true })
+        {
+            if (protection.Box is null)
+            {
+                return Unavailable;
+            }
+
+            if (proof is null)
+            {
+                return ErrorHandling.Error(StatusCodes.Status400BadRequest, "Enter the code from your authenticator app", "code_required");
+            }
+
+            if (!await ProveAsync(repository, protection.Box, user.Id, settings, proof, time, cancellationToken))
+            {
+                return WrongCode;
+            }
+        }
+
+        // The session's own second-factor claim is kept, never added: the refresh token decides it.
+        return Results.Ok(new Reauthenticated(tokens.CreateAccessToken(user, context.SignedInWithMfa(), credentialsChecked: true)));
+    }
+
+    /// <summary>
     /// Checks a code (each time step once) or a recovery code (each once). The used step or code is
     /// stored before this returns true, so a replay of the same proof fails.
     /// </summary>
@@ -294,6 +356,8 @@ internal static class StaffMfaEndpoints
     private static IResult AlreadyOn() => ErrorHandling.Error(StatusCodes.Status409Conflict, "Two-factor sign-in is already on");
 
     private static IResult NotOn() => ErrorHandling.Error(StatusCodes.Status409Conflict, "Two-factor sign-in is not on");
+
+    private sealed record Reauthenticated([property: System.Text.Json.Serialization.JsonPropertyName("accessToken")] string AccessToken);
 
     /// <summary>The recovery codes, shown once, and the new two-factor session's <c>{ user, accessToken }</c>.</summary>
     private sealed record EnabledResponse(

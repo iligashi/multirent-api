@@ -16,8 +16,11 @@ public sealed record StaffInvitation(string Id, string Email, string RoleKey, Da
 
 public sealed record CompanyStaffList(IReadOnlyList<StaffMember> Members, IReadOnlyList<StaffInvitation> Invitations);
 
-/// <summary>Who is making a change: their membership and whether they may manage owners.</summary>
-public sealed record StaffActor(string? MembershipId, bool ManagesOwners);
+/// <summary>
+/// Who is making a change: their membership, whether they may manage owners, and whether they
+/// signed in recently (ADR 19), which every change touching an owner needs.
+/// </summary>
+public sealed record StaffActor(string? MembershipId, bool ManagesOwners, bool SignedInRecently = false);
 
 public enum StaffChangeStatus
 {
@@ -44,6 +47,9 @@ public enum StaffChangeStatus
 
     /// <summary>A branch id that is not one of the company's branches.</summary>
     BranchNotFound,
+
+    /// <summary>The change touches an owner and the actor has not signed in recently (ADR 19).</summary>
+    RecentSignInRequired,
 }
 
 public sealed record StaffInvite(StaffChangeStatus Status, StaffInvitation? Invitation = null);
@@ -85,12 +91,25 @@ public static class CompanyStaffRules
     public static StaffChangeStatus CheckInvitation(StaffActor actor, string roleKey)
     {
         ArgumentNullException.ThrowIfNull(actor);
-        return roleKey == TenantRoles.Owner && !actor.ManagesOwners ? StaffChangeStatus.OwnersOnly : StaffChangeStatus.Changed;
+        return CheckOwner(actor, roleKey == TenantRoles.Owner);
+    }
+
+    /// <summary>
+    /// A change that touches an owner needs <c>staff.owners.manage</c> (ADR 17) and a recent sign-in
+    /// (ADR 19); any other passes.
+    /// </summary>
+    public static StaffChangeStatus CheckOwner(StaffActor actor, bool touchesOwner)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        return !touchesOwner ? StaffChangeStatus.Changed
+            : !actor.ManagesOwners ? StaffChangeStatus.OwnersOnly
+            : !actor.SignedInRecently ? StaffChangeStatus.RecentSignInRequired
+            : StaffChangeStatus.Changed;
     }
 
     /// <summary>
     /// Whether <paramref name="actor"/> may change the member: never themselves, and an owner (before
-    /// or after the change) only with <c>staff.owners.manage</c>.
+    /// or after the change) only with <c>staff.owners.manage</c> and a recent sign-in.
     /// </summary>
     public static StaffChangeStatus CheckChange(StaffActor actor, string membershipId, IReadOnlyCollection<string> currentRoles, IReadOnlyCollection<string>? newRoles)
     {
@@ -102,8 +121,7 @@ public static class CompanyStaffRules
             return StaffChangeStatus.Self;
         }
 
-        var touchesOwner = currentRoles.Contains(TenantRoles.Owner) || newRoles?.Contains(TenantRoles.Owner) == true;
-        return touchesOwner && !actor.ManagesOwners ? StaffChangeStatus.OwnersOnly : StaffChangeStatus.Changed;
+        return CheckOwner(actor, currentRoles.Contains(TenantRoles.Owner) || newRoles?.Contains(TenantRoles.Owner) == true);
     }
 
     /// <summary>
@@ -113,10 +131,17 @@ public static class CompanyStaffRules
     public static StaffChangeStatus CheckScope(StaffActor actor, string membershipId, IReadOnlyCollection<string> currentRoles, IReadOnlyCollection<string> branchIds)
     {
         ArgumentNullException.ThrowIfNull(branchIds);
-        var status = CheckChange(actor, membershipId, currentRoles, newRoles: null);
-        return status == StaffChangeStatus.Changed && branchIds.Count > 0 && currentRoles.Contains(TenantRoles.Owner)
+        ArgumentNullException.ThrowIfNull(currentRoles);
+        // Branches on an owner are refused whoever asks, before asking anyone to sign in again for them.
+        var status = CheckChange(actor with { SignedInRecently = true }, membershipId, currentRoles, newRoles: null);
+        if (status != StaffChangeStatus.Changed)
+        {
+            return status;
+        }
+
+        return branchIds.Count > 0 && currentRoles.Contains(TenantRoles.Owner)
             ? StaffChangeStatus.OwnerUnscoped
-            : status;
+            : CheckChange(actor, membershipId, currentRoles, newRoles: null);
     }
 
     /// <summary>

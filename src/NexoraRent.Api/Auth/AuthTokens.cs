@@ -25,7 +25,9 @@ internal sealed record RefreshClaims(TokenSubject Subject, string SessionId, boo
 /// Access and refresh tokens (HS256), each with <c>userId</c>, <c>typ</c> (<c>staff</c> or
 /// <c>customer</c>), for a customer <c>tid</c> (its tenant), <c>iat</c> and <c>exp</c>; refresh
 /// tokens add <c>jti</c>, their session. A staff session started with a second factor carries
-/// <c>amr: ["mfa"]</c> in both (docs/adr/0010-staff-mfa.md). A token without a valid <c>typ</c>, such as one issued
+/// <c>amr: ["mfa"]</c> in both (docs/adr/0010-staff-mfa.md). An access token issued right after the
+/// credentials were checked (sign-in, or re-authentication) carries <c>auth_time</c>, which sensitive
+/// actions read (ADR 19); one issued by a refresh does not. A token without a valid <c>typ</c>, such as one issued
 /// before the customer-accounts cutover, is refused (docs/adr/0004-staff-identity-and-customer-accounts.md).
 /// No <c>nbf</c>, which would fail on a server whose clock is slightly behind.
 /// </summary>
@@ -36,6 +38,7 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
     public const string TenantClaim = "tid";
     public const string MethodsClaim = "amr";
     public const string MfaMethod = "mfa";
+    public const string AuthTimeClaim = "auth_time";
 
     public static readonly TimeSpan AccessLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(7);
@@ -45,11 +48,17 @@ internal sealed class AuthTokens(JwtSecrets secrets, TimeProvider time)
     private readonly SigningCredentials _access = new(new SymmetricSecurityKey(secrets.Access), SecurityAlgorithms.HmacSha256);
     private readonly SigningCredentials _refresh = new(new SymmetricSecurityKey(secrets.Refresh), SecurityAlgorithms.HmacSha256);
 
-    public string CreateAccessToken(User subject, bool mfa = false)
+    /// <param name="credentialsChecked">The password (and second factor) were checked just now: adds <c>auth_time</c>.</param>
+    public string CreateAccessToken(User subject, bool mfa = false, bool credentialsChecked = false)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var now = time.GetUtcNow();
         var payload = Claims(TokenSubject.Of(subject), mfa);
+        if (credentialsChecked)
+        {
+            payload[AuthTimeClaim] = now.ToUnixTimeSeconds();
+        }
+
         payload["iat"] = now.ToUnixTimeSeconds();
         payload["exp"] = (now + AccessLifetime).ToUnixTimeSeconds();
         return Sign(payload, _access);
