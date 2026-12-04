@@ -80,6 +80,12 @@ public sealed class CarRepository(MySqlConnectionFactory connections) : ICarRepo
             parameters.Add("Search", SqlLike.Contains(query.Search));
         }
 
+        if (query.HomeBranchIds is not null)
+        {
+            where.Append($" AND {BranchScopeSql.Car("c")}");
+            parameters.Add("branchIds", BranchScopeSql.Parameter(query.HomeBranchIds));
+        }
+
         var orderBy = query.Sort switch
         {
             CarSort.PriceAsc => "COALESCE(MAX(bp.price_per_day), c.price_per_day) ASC",

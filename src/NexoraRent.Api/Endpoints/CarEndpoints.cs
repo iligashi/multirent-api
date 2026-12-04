@@ -20,8 +20,8 @@ internal static class CarEndpoints
         return api;
     }
 
-    /// <summary>Also the admin list (<c>GET /admin/cars</c>), where the tenant comes from the staff membership.</summary>
-    internal static async Task<IResult> ListCars(
+    /// <summary>The store's car list; the admin list (<c>GET /admin/cars</c>) shares <see cref="ListAsync"/>.</summary>
+    private static async Task<IResult> ListCars(
         RequestTenant tenant,
         ICarRepository repository,
         CancellationToken cancellationToken,
@@ -36,6 +36,11 @@ internal static class CarEndpoints
         string? limit = null)
     {
         var query = CarListQuery.FromRaw(category, fuel, transmission, price_min, price_max, search, sort, page, limit);
+        return await ListAsync(tenant, repository, query, cancellationToken);
+    }
+
+    internal static async Task<IResult> ListAsync(RequestTenant tenant, ICarRepository repository, CarListQuery query, CancellationToken cancellationToken)
+    {
         var result = await repository.ListAsync(tenant.Id, tenant.BrandId, query, cancellationToken);
         return Results.Ok(new { cars = result.Cars, total = result.Total, page = query.Page, limit = query.Limit });
     }

@@ -17,25 +17,36 @@ public sealed class AdminOverviewRepository(MySqlConnectionFactory connections) 
             "SELECT COUNT(*) FROM customer_accounts WHERE tenant_id = @tenantId AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')";
     }
 
-    public async Task<Dashboard> DashboardAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<Dashboard> DashboardAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken)
     {
+        // A scoped member's figures cover only their branches (ADR 18).
+        var bookings = branchIds is null ? "" : $"AND {BranchScopeSql.Reservation("r")}";
+        var carScope = branchIds is null ? "" : $"AND {BranchScopeSql.Car("c")}";
+        var newCustomers = branchIds is null
+            ? CustomerSql.NewThisMonth
+            : $"""
+              {CustomerSql.NewThisMonth}
+                AND EXISTS (SELECT 1 FROM reservations r
+                            WHERE r.tenant_id = customer_accounts.tenant_id AND r.customer_account_id = customer_accounts.id {bookings})
+              """;
+
         await using var connection = await connections.OpenAsync(cancellationToken);
 
         // One round trip for the six figures Express fetches with six queries.
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition(
             $"""
-            SELECT COALESCE(SUM(total_price), 0) FROM reservations
-            WHERE tenant_id = @tenantId AND status IN {Earning} AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01');
-            SELECT COUNT(*) FROM reservations WHERE tenant_id = @tenantId AND status IN ('confirmed', 'active');
-            SELECT COUNT(*) FROM cars WHERE tenant_id = @tenantId AND is_available = true;
-            {CustomerSql.NewThisMonth};
+            SELECT COALESCE(SUM(total_price), 0) FROM reservations r
+            WHERE tenant_id = @tenantId AND status IN {Earning} AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01') {bookings};
+            SELECT COUNT(*) FROM reservations r WHERE tenant_id = @tenantId AND status IN ('confirmed', 'active') {bookings};
+            SELECT COUNT(*) FROM cars c WHERE tenant_id = @tenantId AND is_available = true {carScope};
+            {newCustomers};
             SELECT DATE_FORMAT(created_at, '%Y-%m-01') AS month, SUM(total_price) AS revenue, COUNT(*) AS bookings
-            FROM reservations
-            WHERE tenant_id = @tenantId AND status IN {Earning} AND created_at >= NOW() - INTERVAL 12 MONTH
+            FROM reservations r
+            WHERE tenant_id = @tenantId AND status IN {Earning} AND created_at >= NOW() - INTERVAL 12 MONTH {bookings}
             GROUP BY month ORDER BY month;
-            SELECT status, COUNT(*) AS count FROM reservations WHERE tenant_id = @tenantId GROUP BY status ORDER BY status;
+            SELECT status, COUNT(*) AS count FROM reservations r WHERE tenant_id = @tenantId {bookings} GROUP BY status ORDER BY status;
             """,
-            new { tenantId },
+            new { tenantId, branchIds = BranchScopeSql.Parameter(branchIds) },
             cancellationToken: cancellationToken));
 
         var revenue = await results.ReadSingleAsync<decimal>();

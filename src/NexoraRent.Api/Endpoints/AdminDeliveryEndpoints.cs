@@ -8,7 +8,8 @@ namespace NexoraRent.Api.Endpoints;
 
 /// <summary>
 /// Ported from <c>server/src/routes/admin.delivery.routes.js</c>. Like Express, every route,
-/// writes included, is open to staff, managers and owners.
+/// writes included, is open to staff, managers and owners. A member limited to some branches
+/// (ADR 18) sees and changes only deliveries for bookings picked up or returned at them.
 /// </summary>
 internal static class AdminDeliveryEndpoints
 {
@@ -20,32 +21,36 @@ internal static class AdminDeliveryEndpoints
     {
         var deliveries = api.MapGroup("/admin/deliveries").WithTags("Admin: deliveries").RequireStaff(Permissions.DeliveriesRead);
 
-        deliveries.MapGet("/", ListAsync).WithName("AdminListDeliveries");
-        deliveries.MapGet("/drivers", ListDriversAsync).WithName("AdminListDeliveryDrivers");
-        deliveries.MapGet("/reservations", ListReservationsAsync).WithName("AdminListDeliveryReservations");
-        deliveries.MapPost("/", CreateAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminCreateDelivery");
-        deliveries.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminUpdateDeliveryStatus");
-        deliveries.MapPost("/{id}/location", AddLocationAsync).RequirePermission(Permissions.DeliveriesManage).WithName("AdminAddDeliveryLocation");
-        deliveries.MapGet("/{id}/locations", ListLocationsAsync).WithName("AdminListDeliveryLocations");
-        deliveries.MapGet("/{id}/location/latest", LatestLocationAsync).WithName("AdminLatestDeliveryLocation");
+        deliveries.MapGet("/", ListAsync).BranchAware().WithName("AdminListDeliveries");
+        // The company's drivers, whatever their own scope: a delivery can be given to any of them.
+        deliveries.MapGet("/drivers", ListDriversAsync).BranchAware().WithName("AdminListDeliveryDrivers");
+        deliveries.MapGet("/reservations", ListReservationsAsync).BranchAware().WithName("AdminListDeliveryReservations");
+        deliveries.MapPost("/", CreateAsync).RequirePermission(Permissions.DeliveriesManage).BranchAware().WithName("AdminCreateDelivery");
+        deliveries.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.DeliveriesManage).ScopedToDelivery("id").WithName("AdminUpdateDeliveryStatus");
+        deliveries.MapPost("/{id}/location", AddLocationAsync).RequirePermission(Permissions.DeliveriesManage).ScopedToDelivery("id").WithName("AdminAddDeliveryLocation");
+        deliveries.MapGet("/{id}/locations", ListLocationsAsync).ScopedToDelivery("id").WithName("AdminListDeliveryLocations");
+        deliveries.MapGet("/{id}/location/latest", LatestLocationAsync).ScopedToDelivery("id").WithName("AdminLatestDeliveryLocation");
 
         return api;
     }
 
-    private static async Task<IResult> ListAsync(string? status, string? page, string? limit, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(
+        string? status, string? page, string? limit, HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
     {
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
-        var result = await repository.ListAsync(tenant.Id, string.IsNullOrEmpty(status) ? null : status, paging, cancellationToken);
+        var result = await repository.ListAsync(
+            tenant.Id, string.IsNullOrEmpty(status) ? null : status, context.Staff().BranchIds, paging, cancellationToken);
         return Results.Ok(new { deliveries = result.Deliveries, total = result.Total });
     }
 
     private static async Task<IResult> ListDriversAsync(RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
         Results.Ok(new { drivers = await repository.ListDriversAsync(tenant.Id, cancellationToken) });
 
-    private static async Task<IResult> ListReservationsAsync(RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(new { reservations = await repository.ListReservationsAsync(tenant.Id, cancellationToken) });
+    private static async Task<IResult> ListReservationsAsync(HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(new { reservations = await repository.ListReservationsAsync(tenant.Id, context.Staff().BranchIds, cancellationToken) });
 
-    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IDeliveryRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(
+        HttpContext context, RequestTenant tenant, IDeliveryRepository repository, IBranchScopeRepository scopes, CancellationToken cancellationToken)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -57,6 +62,13 @@ internal static class AdminDeliveryEndpoints
         if (delivery is null)
         {
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        // A booking outside a scoped member's branches is answered as one that does not exist (ADR 18).
+        if (context.Staff().BranchIds is { } branchIds
+            && !await scopes.ReservationInScopeAsync(tenant.Id, delivery.ReservationId, branchIds, cancellationToken))
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, "Reservation not found");
         }
 
         var result = await repository.CreateAsync(tenant.Id, delivery, cancellationToken);

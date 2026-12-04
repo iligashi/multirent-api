@@ -148,8 +148,9 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 2. **Branch scopes:** done ([ADR 18](../adr/0018-staff-branch-scopes.md)). A member can be limited
    to some branches (`PUT /admin/staff/{id}/branches`); owners never are. Routes are closed to
    scoped staff unless marked branch-aware: bookings (with their drivers, scans and invoice) picked
-   up or returned at their branches, and the branch list. Cars, deliveries and the dashboard follow.
-   `BranchScopeApiTests` cover it. Admin screen: Staff (branches per member).
+   up or returned at their branches, the branch list, the cars based at their branches, deliveries
+   for their bookings, and a dashboard of their branches' figures. Revenue, customers and the other
+   areas follow. `BranchScopeApiTests` cover it. Admin screen: Staff (branches per member).
 3. **Sensitive actions:** recent sign-in done ([ADR 19](../adr/0019-recent-sign-in-for-sensitive-actions.md)).
    Every staff change that touches an owner needs a sign-in in the last 5 minutes; the admin app
    asks for the password (`POST /auth/staff/reauthenticate`). Ownership transfer, exports, domain

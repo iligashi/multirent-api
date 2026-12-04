@@ -20,7 +20,8 @@ internal static class AdminOverviewEndpoints
     {
         var admin = api.MapGroup("/admin").WithTags("Admin: overview").RequireStaff();
 
-        admin.MapGet("/dashboard", DashboardAsync).RequirePermission(Permissions.DashboardRead, "Admin access required").WithName("AdminDashboard");
+        // Branch-aware (ADR 18): a scoped member's figures cover only their branches.
+        admin.MapGet("/dashboard", DashboardAsync).RequirePermission(Permissions.DashboardRead, "Admin access required").BranchAware().WithName("AdminDashboard");
         admin.MapGet("/revenue", RevenueAsync).RequirePermission(Permissions.DashboardRead, "Admin access required").WithName("AdminRevenue");
         admin.MapGet("/customers", ListCustomersAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminListCustomers");
         admin.MapGet("/customers/{id}", GetCustomerAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminGetCustomer");
@@ -32,8 +33,8 @@ internal static class AdminOverviewEndpoints
         return api;
     }
 
-    private static async Task<IResult> DashboardAsync(RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
-        Results.Ok(await repository.DashboardAsync(tenant.Id, cancellationToken));
+    private static async Task<IResult> DashboardAsync(HttpContext context, RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
+        Results.Ok(await repository.DashboardAsync(tenant.Id, context.Staff().BranchIds, cancellationToken));
 
     private static async Task<IResult> RevenueAsync(string? period, RequestTenant tenant, IAdminOverviewRepository repository, CancellationToken cancellationToken) =>
         Results.Ok(await repository.RevenueAsync(tenant.Id, RevenuePeriods.Interval(period), cancellationToken));

@@ -109,7 +109,11 @@ public sealed record CustomerProfile
 /// <summary>Mirrors the dashboard, revenue and customer routes of <c>server/src/routes/admin.routes.js</c>.</summary>
 public interface IAdminOverviewRepository
 {
-    Task<Dashboard> DashboardAsync(string tenantId, CancellationToken cancellationToken);
+    /// <param name="branchIds">
+    /// A scoped member's branches (ADR 18): bookings picked up or returned there, cars based there, and new
+    /// customers who booked there; null for the whole company.
+    /// </param>
+    Task<Dashboard> DashboardAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken);
 
     /// <param name="interval">One of the intervals of <see cref="RevenuePeriods"/>.</param>
     Task<RevenueReport> RevenueAsync(string tenantId, string interval, CancellationToken cancellationToken);

@@ -19,6 +19,8 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         """;
 
 
+    private const string ReservationJoin = "JOIN reservations r ON r.tenant_id = da.tenant_id AND r.id = da.reservation_id";
+
     private const string LocationColumns = "lat, lng, speed, heading, recorded_at";
 
     // A driver is a staff user whose active membership in the tenant holds one of the driver roles
@@ -34,11 +36,13 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
     // An array, so Dapper expands it into IN (...): IReadOnlyList<string> maps to JSON (JsonStringListHandler).
     private static readonly string[] DriverRoles = [.. TenantRoles.Drivers];
 
-    public async Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken)
+    public async Task<DeliveryPage> ListAsync(string tenantId, string? status, IReadOnlyList<string>? branchIds, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paging);
-        var where = status is null ? "WHERE da.tenant_id = @tenantId" : "WHERE da.tenant_id = @tenantId AND da.status = @status";
-        var parameters = new { tenantId, status, paging.Limit, paging.Offset };
+        var where = "WHERE da.tenant_id = @tenantId"
+            + (status is null ? "" : " AND da.status = @status")
+            + (branchIds is null ? "" : $" AND {BranchScopeSql.Reservation("r")}");
+        var parameters = new { tenantId, status, branchIds = BranchScopeSql.Parameter(branchIds), paging.Limit, paging.Offset };
 
         await using var connection = await connections.OpenAsync(cancellationToken);
 
@@ -52,7 +56,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
                    CONCAT(c.brand, ' ', c.model) AS car_name
             FROM delivery_assignments da
             JOIN users d ON d.id = da.driver_id
-            JOIN reservations r ON r.tenant_id = da.tenant_id AND r.id = da.reservation_id
+            {ReservationJoin}
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
             {where}
@@ -62,7 +66,7 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
             parameters,
             cancellationToken: cancellationToken));
         var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            $"SELECT COUNT(*) FROM delivery_assignments da {where}", parameters, cancellationToken: cancellationToken));
+            $"SELECT COUNT(*) FROM delivery_assignments da {ReservationJoin} {where}", parameters, cancellationToken: cancellationToken));
 
         return new DeliveryPage([.. rows], total);
     }
@@ -77,13 +81,15 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
         return [.. rows];
     }
 
-    public async Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken)
     {
+        var scope = branchIds is null ? "" : $"AND {BranchScopeSql.Reservation("r")}";
+
         // Express selects r.return_date, a column reservations never had, so its route always fails;
         // the return date is dropoff_date, sent under the name Express meant to use.
         await using var connection = await connections.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<DeliveryReservationOption>(new CommandDefinition(
-            """
+            $"""
             SELECT r.id, r.reservation_no,
                    COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer_name,
                    CONCAT(c.brand, ' ', c.model) AS car_name,
@@ -91,10 +97,10 @@ public sealed class DeliveryRepository(MySqlConnectionFactory connections) : IDe
             FROM reservations r
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
             JOIN cars c ON c.tenant_id = r.tenant_id AND c.id = r.car_id
-            WHERE r.tenant_id = @tenantId AND r.status IN ('confirmed', 'active')
+            WHERE r.tenant_id = @tenantId AND r.status IN ('confirmed', 'active') {scope}
             ORDER BY r.pickup_date DESC, r.id
             """,
-            new { tenantId },
+            new { tenantId, branchIds = BranchScopeSql.Parameter(branchIds) },
             cancellationToken: cancellationToken));
         return [.. rows];
     }

@@ -15,6 +15,7 @@ namespace NexoraRent.IntegrationTests;
 public class BranchScopeApiTests(ApiFixture api)
 {
     private const string Limited = "Your access is limited to some branches; this covers the whole company";
+    private const string OutsideScope = "home_branch_id must be one of your branches";
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -44,7 +45,7 @@ public class BranchScopeApiTests(ApiFixture api)
 
             // Routes not made branch-aware refuse them, whatever their roles allow.
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/cars", member)).Status);
-            foreach (var path in new[] { $"/api/v1/admin/cars/{world.Ids.Car}", "/api/v1/admin/staff", "/api/v1/admin/dashboard" })
+            foreach (var path in new[] { "/api/v1/admin/staff", "/api/v1/admin/revenue", "/api/v1/admin/customers", "/api/v1/admin/expenses" })
             {
                 var refused = await SendAsync(HttpMethod.Get, path, member);
                 Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
@@ -68,6 +69,78 @@ public class BranchScopeApiTests(ApiFixture api)
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, $"/api/v1/admin/staff/{membershipId}/branches", owner, new { branch_ids = Array.Empty<string>() })).Status);
             Assert.Equal(2, (await SendAsync(HttpMethod.Get, "/api/v1/admin/reservations", member)).Body.GetProperty("total").GetInt32());
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/staff", member)).Status);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DELETE FROM users WHERE email = @email", new { email });
+        }
+    }
+
+    [Fact]
+    public async Task A_scoped_member_sees_the_cars_deliveries_and_figures_of_their_branches_only()
+    {
+        await using var world = await TenantWorld.CreateAsync(api);
+        await using var db = await api.OpenDatabaseAsync();
+        var owner = TestData.RecentToken(world.Ids.Owner);
+        var email = $"scoped-{Guid.NewGuid():N}@example.test";
+        try
+        {
+            var (userId, membershipId) = await AddMemberAsync(db, world, email, TenantRoles.Administrator);
+            var member = TestData.AccessToken(userId);
+            var branch = await AddBranchAsync(db, world);
+            Assert.Equal(HttpStatusCode.OK, (await SetAsync(owner, membershipId, branch)).Status);
+
+            // The car, its booking and that booking's delivery are all at the world's first branch.
+            var car = $"/api/v1/admin/cars/{world.Ids.Car}";
+            var delivery = $"/api/v1/admin/deliveries/{world.Ids.Delivery}";
+            Assert.Contains(world.Ids.Car, Ids((await SendAsync(HttpMethod.Get, "/api/v1/admin/cars", member)).Body.GetProperty("cars")));
+            Assert.Equal(0, (await SendAsync(HttpMethod.Get, "/api/v1/admin/cars?scope=mine", member)).Body.GetProperty("total").GetInt32());
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, car, member)).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Put, car, member, new { price_per_day = 50 })).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Patch, $"{car}/toggle", member)).Status);
+            await AssertErrorAsync(
+                SendAsync(HttpMethod.Post, "/api/v1/admin/cars", member, NewCar(world, world.Ids.Location)), HttpStatusCode.BadRequest, OutsideScope);
+            await AssertErrorAsync(
+                SendAsync(HttpMethod.Post, "/api/v1/admin/cars", member, NewCar(world, homeBranchId: null)), HttpStatusCode.BadRequest, OutsideScope);
+
+            var deliveries = await SendAsync(HttpMethod.Get, "/api/v1/admin/deliveries", member);
+            Assert.Equal(0, deliveries.Body.GetProperty("total").GetInt32());
+            Assert.Empty(deliveries.Body.GetProperty("deliveries").EnumerateArray());
+            Assert.Empty((await SendAsync(HttpMethod.Get, "/api/v1/admin/deliveries/reservations", member)).Body.GetProperty("reservations").EnumerateArray());
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/deliveries/drivers", member)).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, $"{delivery}/locations", member)).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Put, $"{delivery}/status", member, new { status = "in_transit" })).Status);
+            await AssertErrorAsync(
+                SendAsync(HttpMethod.Post, "/api/v1/admin/deliveries", member, new { reservation_id = world.Ids.Reservation, driver_id = world.Ids.Owner, type = "delivery" }),
+                HttpStatusCode.BadRequest, "Reservation not found");
+
+            var dashboard = (await SendAsync(HttpMethod.Get, "/api/v1/admin/dashboard", member)).Body;
+            Assert.Equal(0, dashboard.GetProperty("active_reservations").GetInt32());
+            Assert.Equal(0, dashboard.GetProperty("available_cars").GetInt32());
+            Assert.Equal(0, dashboard.GetProperty("new_customers").GetInt32());
+            Assert.Empty(dashboard.GetProperty("status_distribution").EnumerateArray());
+
+            // Once the car is based at their branch and the booking returns there, all of it is theirs.
+            await db.ExecuteAsync("""
+                UPDATE cars SET home_branch_id = @branch WHERE tenant_id = @Tenant AND id = @Car;
+                UPDATE reservations SET dropoff_location = @branch WHERE tenant_id = @Tenant AND id = @Reservation;
+                """, new { branch, world.Ids.Tenant, world.Ids.Car, world.Ids.Reservation });
+            Assert.Equal(new[] { world.Ids.Car }, Ids((await SendAsync(HttpMethod.Get, "/api/v1/admin/cars?scope=mine", member)).Body.GetProperty("cars")));
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, car, member)).Status);
+            await AssertErrorAsync(SendAsync(HttpMethod.Put, car, member, new { home_branch_id = world.Ids.Location }), HttpStatusCode.BadRequest, OutsideScope);
+            await AssertErrorAsync(SendAsync(HttpMethod.Put, car, member, new { home_branch_id = (string?)null }), HttpStatusCode.BadRequest, OutsideScope);
+
+            Assert.Equal(new[] { world.Ids.Delivery }, Ids((await SendAsync(HttpMethod.Get, "/api/v1/admin/deliveries", member)).Body.GetProperty("deliveries")));
+            Assert.Equal(new[] { world.Ids.Reservation }, Ids((await SendAsync(HttpMethod.Get, "/api/v1/admin/deliveries/reservations", member)).Body.GetProperty("reservations")));
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, $"{delivery}/locations", member)).Status);
+
+            dashboard = (await SendAsync(HttpMethod.Get, "/api/v1/admin/dashboard", member)).Body;
+            Assert.Equal(1, dashboard.GetProperty("active_reservations").GetInt32());
+            Assert.Equal(1, dashboard.GetProperty("available_cars").GetInt32());
+
+            // The owner still sees the whole company.
+            var whole = (await SendAsync(HttpMethod.Get, "/api/v1/admin/dashboard", owner)).Body;
+            Assert.Equal(2, whole.GetProperty("status_distribution").EnumerateArray().Sum(status => status.GetProperty("count").GetInt32()));
         }
         finally
         {
@@ -111,6 +184,24 @@ public class BranchScopeApiTests(ApiFixture api)
         {
             await db.ExecuteAsync("DELETE FROM users WHERE email IN @emails", new { emails = new[] { adminEmail, ownerEmail, agentEmail } });
         }
+    }
+
+    /// <summary>A valid new car of the world's company (each call unique), based at <paramref name="homeBranchId"/>.</summary>
+    private static object NewCar(TenantWorld world, string? homeBranchId)
+    {
+        var unique = Guid.NewGuid().ToString("N")[..8];
+        return new
+        {
+            brand = world.Ids.Marker,
+            model = unique,
+            year = 2024,
+            category = "economy",
+            fuel = "petrol",
+            transmission = "manual",
+            license_plate = unique,
+            price_per_day = 40,
+            home_branch_id = homeBranchId,
+        };
     }
 
     private Task<(HttpStatusCode Status, JsonElement Body)> SetAsync(string token, string membershipId, string branchId) =>

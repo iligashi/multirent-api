@@ -53,12 +53,35 @@ internal static class StaffAccess
     /// a scoped member gets 404 unless it is picked up or returned at one of their branches.
     /// </summary>
     public static TBuilder ScopedToReservation<TBuilder>(this TBuilder builder, string routeValue)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.ScopedTo(routeValue, "Reservation not found", (scopes, tenantId, id, branchIds, cancellationToken) =>
+            scopes.ReservationInScopeAsync(tenantId, id, branchIds, cancellationToken));
+
+    /// <summary>
+    /// A branch-aware route about one car: a scoped member gets 404 unless the car is based at one of
+    /// their branches (its home branch, ADR 16). A car without a home branch belongs to the whole company.
+    /// </summary>
+    public static TBuilder ScopedToCar<TBuilder>(this TBuilder builder, string routeValue)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.ScopedTo(routeValue, "Car not found", (scopes, tenantId, id, branchIds, cancellationToken) =>
+            scopes.CarInScopeAsync(tenantId, id, branchIds, cancellationToken));
+
+    /// <summary>A branch-aware route about one delivery: 404 for a scoped member unless its booking is in their scope.</summary>
+    public static TBuilder ScopedToDelivery<TBuilder>(this TBuilder builder, string routeValue)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.ScopedTo(routeValue, "Delivery not found", (scopes, tenantId, id, branchIds, cancellationToken) =>
+            scopes.DeliveryInScopeAsync(tenantId, id, branchIds, cancellationToken));
+
+    private static TBuilder ScopedTo<TBuilder>(this TBuilder builder, string routeValue, string notFound, ScopeCheck inScope)
         where TBuilder : IEndpointConventionBuilder
     {
         builder.BranchAware();
-        builder.AddEndpointFilter(new ReservationScopeFilter(routeValue));
+        builder.AddEndpointFilter(new ScopeFilter(routeValue, notFound, inScope));
         return builder;
     }
+
+    private delegate Task<bool> ScopeCheck(
+        IBranchScopeRepository scopes, string tenantId, string id, IReadOnlyList<string> branchIds, CancellationToken cancellationToken);
 
     internal static StaffContext? Get(HttpContext context) => context.Items[ContextItem] as StaffContext;
 
@@ -200,23 +223,23 @@ internal static class StaffAccess
         }
     }
 
-    private sealed class ReservationScopeFilter(string routeValue) : IEndpointFilter
+    private sealed class ScopeFilter(string routeValue, string notFound, ScopeCheck inScope) : IEndpointFilter
     {
         public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
         {
             var http = context.HttpContext;
-            var staff = Get(http) ?? throw new InvalidOperationException("ScopedToReservation needs RequireStaff first.");
+            var staff = Get(http) ?? throw new InvalidOperationException("A branch-scoped route needs RequireStaff first.");
             if (staff.BranchIds is not { } branchIds)
             {
                 return await next(context);
             }
 
             var id = http.Request.RouteValues[routeValue] as string;
-            var inScope = id is not null && await http.RequestServices.GetRequiredService<IBranchScopeRepository>()
-                .ReservationInScopeAsync(staff.TenantId, id, branchIds, http.RequestAborted);
+            var allowed = id is not null && await inScope(
+                http.RequestServices.GetRequiredService<IBranchScopeRepository>(), staff.TenantId, id, branchIds, http.RequestAborted);
 
-            // As for another company's booking: whether it exists is not told.
-            return inScope ? await next(context) : ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found");
+            // As for another company's record: whether it exists is not told.
+            return allowed ? await next(context) : ErrorHandling.Error(StatusCodes.Status404NotFound, notFound);
         }
     }
 

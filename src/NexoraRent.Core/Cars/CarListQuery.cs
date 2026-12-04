@@ -27,6 +27,9 @@ public sealed record CarListQuery
     public int Page { get; init; } = 1;
     public int Limit { get; init; } = DefaultLimit;
 
+    /// <summary>Only cars based at these branches (ADR 18, the admin list); null for every car. Never set from the query string.</summary>
+    public IReadOnlyList<string>? HomeBranchIds { get; init; }
+
     public int Offset => (Page - 1) * Limit;
 
     /// <summary>
