@@ -34,10 +34,16 @@ now:
 | `POST /admin/reservations` | The pickup or the return branch must be one of theirs. |
 | `/admin/reservations/{id}/…` (status, extend, invoice, drivers, document scans) | The booking must be picked up or returned at one of their branches; otherwise 404, as for another company's booking. |
 | `GET /admin/branches` (and `/admin/locations`) | Only their branches. |
-| `GET /admin/extras`, `GET /admin/cars` (the list) | Unchanged: the company's extras and its cars as the public store lists them, needed to book. A car's own page and every car write stay closed. |
+| `GET /admin/extras`, `GET /admin/cars` (the list) | Unchanged: the company's extras and its cars as the public store lists them, needed to book (a car can be picked up at any branch). `GET /admin/cars?scope=mine` lists only the cars based at their branches. |
+| `/admin/cars/{id}` and its writes (edit, toggle, deactivate, images) | Only cars whose home branch (ADR 16) is one of theirs; otherwise 404. A car without a home branch belongs to the whole company. |
+| `POST /admin/cars`, `PUT /admin/cars/{id}` | `home_branch_id` must be one of their branches: they cannot add a car elsewhere, move one away or untie it from every branch (400). |
+| `GET /admin/deliveries`, `GET /admin/deliveries/reservations` | Only deliveries, and bookings to deliver, picked up or returned at their branches. |
+| `POST /admin/deliveries`, `/admin/deliveries/{id}/…` | The booking must be in their scope: 400 "Reservation not found" on create, 404 for another delivery. |
+| `GET /admin/deliveries/drivers` | Unchanged: the company's drivers, any of whom can take a delivery. |
+| `GET /admin/dashboard` | Figures of their branches: revenue, active bookings and statuses of bookings picked up or returned there, cars based there, and new customers who booked there. |
 
-Cars, deliveries, the dashboard, customers and the rest follow in later steps, each with its own
-rule. Until then the admin app hides them from scoped staff.
+Revenue, customers, expenses, maintenance, pricing and the rest stay closed to scoped staff until
+each gets its own rule; the admin app hides them.
 
 ### Setting a scope
 
@@ -54,4 +60,4 @@ them per company so the app can show only what the member can open.
 - Routes are closed to scoped staff until they are made branch-aware, so forgetting a route fails
   safe. The cross-tenant matrix tests list each staff route; the scope tests list the branch-aware
   ones.
-- Still to come: cars, deliveries, the dashboard and the other areas for scoped staff.
+- Still to come: revenue, customers, expenses, maintenance and the other areas for scoped staff.

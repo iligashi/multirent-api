@@ -157,11 +157,13 @@ public static class DeliveryRequest
 public interface IDeliveryRepository
 {
     /// <param name="status">Null lists every status.</param>
-    Task<DeliveryPage> ListAsync(string tenantId, string? status, Paging paging, CancellationToken cancellationToken);
+    /// <param name="branchIds">A scoped member's branches (ADR 18): only deliveries for bookings picked up or returned there; null for all.</param>
+    Task<DeliveryPage> ListAsync(string tenantId, string? status, IReadOnlyList<string>? branchIds, Paging paging, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<DeliveryDriver>> ListDriversAsync(string tenantId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, CancellationToken cancellationToken);
+    /// <param name="branchIds">As for <see cref="ListAsync"/>.</param>
+    Task<IReadOnlyList<DeliveryReservationOption>> ListReservationsAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken);
 
     /// <summary>Assigns a delivery; the driver must hold one of <see cref="Tenancy.TenantRoles.Drivers"/> in an active membership of the tenant.</summary>
     Task<DeliveryWrite> CreateAsync(string tenantId, NewDelivery delivery, CancellationToken cancellationToken);

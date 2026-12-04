@@ -30,6 +30,7 @@ internal static class UploadEndpoints
 
         api.MapGroup("/admin/cars").RequireStaff(Permissions.FleetRead).MapPost("/{id}/images", UploadCarImagesAsync)
             .RequirePermission(Permissions.FleetManage)
+            .ScopedToCar("id")
             .RequireRateLimiting(RateLimiting.UploadsPolicy)
             .WithMetadata(new RequestSizeLimitAttribute(MaxCarImagesBody))
             .WithTags("Admin: cars")

@@ -35,7 +35,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
     private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
 
     /// <summary>A booking within a scoped member's branches (ADR 18); bind <c>@branchIds</c> as an array.</summary>
-    private const string InScope = "(r.pickup_location IN @branchIds OR r.dropoff_location IN @branchIds)";
+    private static readonly string InScope = BranchScopeSql.Reservation("r");
 
     public async Task<AdminReservationPage> ListAsync(string tenantId, AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken)
     {
@@ -372,9 +372,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             "SELECT car_id FROM reservations WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken))
         ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
 
-    /// <summary>The scope as an array, which Dapper expands for <c>IN</c> (a list would go through the JSON handler); never empty.</summary>
-    private static string[]? Scope(IReadOnlyList<string>? branchIds) =>
-        branchIds is null ? null : branchIds.Count == 0 ? [string.Empty] : [.. branchIds];
+    private static string[]? Scope(IReadOnlyList<string>? branchIds) => BranchScopeSql.Parameter(branchIds);
 
     private static string Text(DateTime value) => value.ToString(DateTimeFormat, CultureInfo.InvariantCulture);
 
