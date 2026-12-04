@@ -15,17 +15,20 @@ public sealed class MembershipRepository(MySqlConnectionFactory connections) : I
             JOIN tenants t ON t.id = m.tenant_id
             LEFT JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
             WHERE m.user_id = @userId AND m.status = 'active' AND t.status IN ('active', 'trial')
-            ORDER BY m.tenant_id, a.role_key
-            """;
+            ORDER BY m.tenant_id, a.role_key;
+            """ + ScopeSql;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<Row>(new CommandDefinition(sql, new { userId }, cancellationToken: cancellationToken));
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { userId }, cancellationToken: cancellationToken));
+        var rows = await results.ReadAsync<Row>();
+        var scopes = await ReadScopesAsync(results);
         return rows
             .GroupBy(row => (row.MembershipId, row.TenantId))
-            .Select(group => new StaffMembership(
-                group.Key.MembershipId,
-                group.Key.TenantId,
-                group.Select(row => row.RoleKey).OfType<string>().ToList()))
+            .Select(group =>
+            {
+                var roles = group.Select(row => row.RoleKey).OfType<string>().ToList();
+                return new StaffMembership(group.Key.MembershipId, group.Key.TenantId, roles, BranchScopes.Effective(roles, [.. scopes[group.Key.TenantId]]));
+            })
             .ToList();
     }
 
@@ -37,17 +40,41 @@ public sealed class MembershipRepository(MySqlConnectionFactory connections) : I
             JOIN tenants t ON t.id = m.tenant_id
             LEFT JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
             WHERE m.user_id = @userId AND m.status = 'active' AND t.status IN ('active', 'trial')
-            ORDER BY t.name, t.id, a.role_key
-            """;
+            ORDER BY t.name, t.id, a.role_key;
+            """ + ScopeSql;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<CompanyRow>(new CommandDefinition(sql, new { userId }, cancellationToken: cancellationToken));
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { userId }, cancellationToken: cancellationToken));
+        var rows = await results.ReadAsync<CompanyRow>();
+        var scopes = await ReadScopesAsync(results);
         return rows
             .GroupBy(row => (row.Id, row.Slug, row.Name, row.Status))
-            .Select(group => new StaffCompany(
-                group.Key.Id, group.Key.Slug, group.Key.Name, group.Key.Status,
-                group.Select(row => row.RoleKey).OfType<string>().ToList()))
+            .Select(group =>
+            {
+                var roles = group.Select(row => row.RoleKey).OfType<string>().ToList();
+                return new StaffCompany(
+                    group.Key.Id, group.Key.Slug, group.Key.Name, group.Key.Status, roles, BranchScopes.Effective(roles, [.. scopes[group.Key.Id]]));
+            })
             .ToList();
+    }
+
+    /// <summary>The branch scope rows of the user's active memberships (ADR 18), one membership per company.</summary>
+    private const string ScopeSql = """
+
+        SELECT s.tenant_id, s.branch_id
+        FROM membership_branch_scopes s
+        JOIN tenant_memberships m ON m.tenant_id = s.tenant_id AND m.id = s.membership_id
+        WHERE m.user_id = @userId AND m.status = 'active'
+        ORDER BY s.tenant_id, s.branch_id;
+        """;
+
+    private static async Task<ILookup<string, string>> ReadScopesAsync(SqlMapper.GridReader results) =>
+        (await results.ReadAsync<ScopeRow>()).ToLookup(row => row.TenantId, row => row.BranchId, StringComparer.Ordinal);
+
+    private sealed class ScopeRow
+    {
+        public string TenantId { get; init; } = string.Empty;
+        public string BranchId { get; init; } = string.Empty;
     }
 
     private sealed class CompanyRow

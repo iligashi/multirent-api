@@ -1,10 +1,13 @@
 namespace NexoraRent.Core.Tenancy;
 
-/// <summary>A staff user's active membership in an active (or trial) tenant, with its role keys.</summary>
-public sealed record StaffMembership(string MembershipId, string TenantId, IReadOnlyList<string> Roles);
+/// <summary>
+/// A staff user's active membership in an active (or trial) tenant, with its role keys and its
+/// branch scope (ADR 18): null for the whole company.
+/// </summary>
+public sealed record StaffMembership(string MembershipId, string TenantId, IReadOnlyList<string> Roles, IReadOnlyList<string>? BranchIds = null);
 
 /// <summary>A company the staff user can work in, for the admin app's company picker.</summary>
-public sealed record StaffCompany(string Id, string Slug, string Name, string Status, IReadOnlyList<string> Roles);
+public sealed record StaffCompany(string Id, string Slug, string Name, string Status, IReadOnlyList<string> Roles, IReadOnlyList<string>? BranchIds = null);
 
 public interface IMembershipRepository
 {
@@ -22,11 +25,37 @@ public interface IMembershipRepository
 /// <summary>
 /// The tenant a staff request runs in, established once by the staff access filter from a
 /// validated membership, or from an open support session of the platform (ADR 9), never both.
-/// Never built from the request body.
+/// Never built from the request body. <paramref name="BranchIds"/> is the member's branch scope
+/// (ADR 18): null for the whole company.
 /// </summary>
-public sealed record StaffContext(string TenantId, string? MembershipId, IReadOnlySet<string> Permissions, string? SupportSessionId = null)
+public sealed record StaffContext(
+    string TenantId, string? MembershipId, IReadOnlySet<string> Permissions, string? SupportSessionId = null, IReadOnlyList<string>? BranchIds = null)
 {
     public bool Has(string permission) => Permissions.Contains(permission);
+
+    /// <summary>Whether the member is limited to some branches.</summary>
+    public bool IsScoped => BranchIds is not null;
+}
+
+/// <summary>Branch scopes (ADR 18): which branches a member works in.</summary>
+public static class BranchScopes
+{
+    /// <summary>
+    /// The scope a member's rows give: null (the whole company) when there are none, and always
+    /// for an owner, whose rows are ignored.
+    /// </summary>
+    public static IReadOnlyList<string>? Effective(IReadOnlyCollection<string> roles, IReadOnlyCollection<string> branchIds)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(branchIds);
+        return branchIds.Count == 0 || roles.Contains(TenantRoles.Owner) ? null : [.. branchIds.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Whether a booking picked up at <paramref name="pickup"/> and returned at <paramref name="dropoff"/> is within the scope.</summary>
+    public static bool Covers(IReadOnlyCollection<string>? scope, string? pickup, string? dropoff) =>
+        scope is null
+        || (pickup is not null && scope.Contains(pickup, StringComparer.OrdinalIgnoreCase))
+        || (dropoff is not null && scope.Contains(dropoff, StringComparer.OrdinalIgnoreCase));
 }
 
 /// <summary>

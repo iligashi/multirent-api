@@ -3,9 +3,13 @@ using NexoraRent.Core.Validation;
 
 namespace NexoraRent.Core.Tenancy;
 
-/// <summary>A member of the company's staff as the staff page shows them (ADR 17).</summary>
+/// <summary>
+/// A member of the company's staff as the staff page shows them (ADR 17), with the branches they
+/// are limited to (ADR 18): empty for the whole company.
+/// </summary>
 public sealed record StaffMember(
-    string MembershipId, string UserId, string Email, string? FirstName, string? LastName, string Status, IReadOnlyList<string> Roles);
+    string MembershipId, string UserId, string Email, string? FirstName, string? LastName, string Status, IReadOnlyList<string> Roles,
+    IReadOnlyList<string> BranchIds);
 
 /// <summary>An open invitation: not accepted, not revoked, not expired.</summary>
 public sealed record StaffInvitation(string Id, string Email, string RoleKey, DateTime ExpiresAt);
@@ -34,6 +38,12 @@ public enum StaffChangeStatus
 
     /// <summary>A role that may not be given (see <see cref="CompanyStaffRules.AreAllowed"/>).</summary>
     RoleNotAllowed,
+
+    /// <summary>Branches were set on an owner, who always works across the whole company (ADR 18).</summary>
+    OwnerUnscoped,
+
+    /// <summary>A branch id that is not one of the company's branches.</summary>
+    BranchNotFound,
 }
 
 public sealed record StaffInvite(StaffChangeStatus Status, StaffInvitation? Invitation = null);
@@ -53,6 +63,9 @@ public interface ICompanyStaffRepository
     Task<StaffChange> SetRolesAsync(string tenantId, StaffActor actor, string membershipId, IReadOnlyList<string> roleKeys, CancellationToken cancellationToken);
 
     Task<StaffChange> SetStatusAsync(string tenantId, StaffActor actor, string membershipId, string status, CancellationToken cancellationToken);
+
+    /// <summary>Replaces the member's branch scope (ADR 18); an empty list gives back the whole company.</summary>
+    Task<StaffChange> SetBranchesAsync(string tenantId, StaffActor actor, string membershipId, IReadOnlyList<string> branchIds, CancellationToken cancellationToken);
 }
 
 /// <summary>The rules of ADR 17, apart from the database so they can be tested as a table.</summary>
@@ -94,6 +107,19 @@ public static class CompanyStaffRules
     }
 
     /// <summary>
+    /// Whether <paramref name="actor"/> may set the member's branches: the rules of
+    /// <see cref="CheckChange"/>, and never branches on an owner (ADR 18).
+    /// </summary>
+    public static StaffChangeStatus CheckScope(StaffActor actor, string membershipId, IReadOnlyCollection<string> currentRoles, IReadOnlyCollection<string> branchIds)
+    {
+        ArgumentNullException.ThrowIfNull(branchIds);
+        var status = CheckChange(actor, membershipId, currentRoles, newRoles: null);
+        return status == StaffChangeStatus.Changed && branchIds.Count > 0 && currentRoles.Contains(TenantRoles.Owner)
+            ? StaffChangeStatus.OwnerUnscoped
+            : status;
+    }
+
+    /// <summary>
     /// The roles requested may be given: standard keys, and the legacy role only when the member
     /// already has it.
     /// </summary>
@@ -112,6 +138,8 @@ public static class CompanyStaffRequest
     public const int MaxRoles = 20;
     public const string RolesMessage = "role_keys must be a list of 1 to 20 role keys";
     public const string StatusMessage = "status must be one of active, suspended or removed";
+    public const int MaxBranches = 100;
+    public const string BranchesMessage = "branch_ids must be a list of up to 100 branch ids";
 
     private static readonly StringRules Email = new() { Trim = true, MaxLength = 255, Format = StringFormat.Email };
 
@@ -154,6 +182,35 @@ public static class CompanyStaffRequest
         }
 
         return (keys, null);
+    }
+
+    /// <summary>Up to <see cref="MaxBranches"/> branch ids, distinct; an empty list is the whole company.</summary>
+    public static (IReadOnlyList<string>? BranchIds, string? Error) ReadBranches(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("branch_ids", out var list)
+            || list.ValueKind != JsonValueKind.Array
+            || list.GetArrayLength() > MaxBranches)
+        {
+            return (null, BranchesMessage);
+        }
+
+        var ids = new List<string>();
+        foreach (var item in list.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { Length: > 0 and <= 36 } id)
+            {
+                return (null, BranchesMessage);
+            }
+
+            // Ids are compared as MySQL compares them.
+            if (!ids.Contains(id, StringComparer.OrdinalIgnoreCase))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return (ids, null);
     }
 
     public static (string? Status, string? Error) ReadStatus(JsonElement body) =>

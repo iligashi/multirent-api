@@ -18,6 +18,8 @@ internal static class AdminStaffEndpoints
     private const string AlreadyMember = "This person is already on the staff; change their roles instead";
     private const string PlatformStaff = "Platform staff cannot join a company; they reach it through support sessions";
     private const string RoleNotAllowed = "role_keys must be standard roles that can be given";
+    private const string OwnerUnscoped = "An owner always works across the whole company";
+    private const string BranchNotFound = "branch_ids must be branches of this company";
 
     public static RouteGroupBuilder MapAdminStaffEndpoints(this RouteGroupBuilder api)
     {
@@ -28,6 +30,7 @@ internal static class AdminStaffEndpoints
         staff.MapDelete("/invitations/{invitationId}", RevokeAsync).WithName("AdminRevokeStaffInvitation");
         staff.MapPut("/{membershipId}/roles", SetRolesAsync).WithName("AdminSetStaffRoles");
         staff.MapPut("/{membershipId}/status", SetStatusAsync).WithName("AdminSetStaffStatus");
+        staff.MapPut("/{membershipId}/branches", SetBranchesAsync).WithName("AdminSetStaffBranches");
 
         return api;
     }
@@ -113,6 +116,24 @@ internal static class AdminStaffEndpoints
         return Changed(context, await repository.SetStatusAsync(tenant.Id, Actor(context), membershipId, status, cancellationToken));
     }
 
+    private static async Task<IResult> SetBranchesAsync(
+        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
+        if (bodyError is not null)
+        {
+            return bodyError;
+        }
+
+        var (branchIds, error) = CompanyStaffRequest.ReadBranches(body);
+        if (branchIds is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
+        }
+
+        return Changed(context, await repository.SetBranchesAsync(tenant.Id, Actor(context), membershipId, branchIds, cancellationToken));
+    }
+
     private static StaffActor Actor(HttpContext context)
     {
         var staff = context.Staff();
@@ -132,6 +153,8 @@ internal static class AdminStaffEndpoints
         StaffChangeStatus.AlreadyMember => ErrorHandling.Error(StatusCodes.Status409Conflict, AlreadyMember),
         StaffChangeStatus.PlatformStaff => ErrorHandling.Error(StatusCodes.Status409Conflict, PlatformStaff),
         StaffChangeStatus.RoleNotAllowed => ErrorHandling.Error(StatusCodes.Status400BadRequest, RoleNotAllowed),
+        StaffChangeStatus.OwnerUnscoped => ErrorHandling.Error(StatusCodes.Status409Conflict, OwnerUnscoped),
+        StaffChangeStatus.BranchNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, BranchNotFound),
         _ => throw new InvalidOperationException($"Unknown staff change status {status}"),
     };
 
@@ -144,6 +167,7 @@ internal static class AdminStaffEndpoints
         last_name = member.LastName,
         member.Status,
         roles = member.Roles,
+        branch_ids = member.BranchIds,
         is_you = string.Equals(member.MembershipId, me, StringComparison.Ordinal),
     };
 }

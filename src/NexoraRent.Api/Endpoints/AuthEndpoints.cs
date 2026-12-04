@@ -165,6 +165,8 @@ internal static class AuthEndpoints
                 company.Name,
                 company.Status,
                 role = TenantRoles.DisplayRole(hasActiveMembership: true, company.Roles),
+                // ADR 18: null for the whole company, else the only branches they work in.
+                branch_ids = company.BranchIds,
             }),
             platform = new { roles, permissions = PlatformRoles.PermissionsFor(roles).Order(StringComparer.Ordinal) },
         });

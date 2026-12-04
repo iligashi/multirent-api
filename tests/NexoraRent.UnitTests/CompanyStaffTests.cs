@@ -11,6 +11,8 @@ public class CompanyStaffTests
 
     private static readonly StaffActor Owner = new(Me, ManagesOwners: true);
     private static readonly StaffActor Admin = new(Me, ManagesOwners: false);
+    private static readonly string[] TwoBranches = ["b1", "b2"];
+    private static readonly string[] SortedBranches = ["a", "b"];
 
     [Theory]
     [InlineData(true, TenantRoles.Owner, StaffChangeStatus.Changed)]
@@ -87,6 +89,52 @@ public class CompanyStaffTests
     [InlineData("""{}""", null)]
     public void A_status_is_active_suspended_or_removed(string body, string? expected) =>
         Assert.Equal(expected, CompanyStaffRequest.ReadStatus(Parse(body)).Status);
+
+    [Fact]
+    public void Owners_are_never_scoped_and_the_change_rules_still_apply()
+    {
+        Assert.Equal(StaffChangeStatus.Changed, CompanyStaffRules.CheckScope(Admin, Them, [TenantRoles.ReservationAgent], ["b1"]));
+        Assert.Equal(StaffChangeStatus.OwnerUnscoped, CompanyStaffRules.CheckScope(Owner, Them, [TenantRoles.Owner], ["b1"]));
+        Assert.Equal(StaffChangeStatus.Changed, CompanyStaffRules.CheckScope(Owner, Them, [TenantRoles.Owner], []));
+        Assert.Equal(StaffChangeStatus.OwnersOnly, CompanyStaffRules.CheckScope(Admin, Them, [TenantRoles.Owner], []));
+        Assert.Equal(StaffChangeStatus.Self, CompanyStaffRules.CheckScope(Admin, Me, [TenantRoles.Administrator], []));
+    }
+
+    [Fact]
+    public void Branches_are_a_list_without_repeats_and_may_be_empty()
+    {
+        var (ids, error) = CompanyStaffRequest.ReadBranches(Parse("""{"branch_ids":["b1","B1","b2"]}"""));
+        Assert.Null(error);
+        Assert.Equal(TwoBranches, ids);
+        Assert.Empty(CompanyStaffRequest.ReadBranches(Parse("""{"branch_ids":[]}""")).BranchIds!);
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"branch_ids":"b1"}""")]
+    [InlineData("""{"branch_ids":[1]}""")]
+    [InlineData("""{"branch_ids":[""]}""")]
+    [InlineData("""{"branch_ids":["0123456789012345678901234567890123456"]}""")]
+    public void Branches_must_be_a_list_of_ids(string body) =>
+        Assert.Equal(CompanyStaffRequest.BranchesMessage, CompanyStaffRequest.ReadBranches(Parse(body)).Error);
+
+    [Fact]
+    public void No_rows_or_an_owner_means_the_whole_company()
+    {
+        Assert.Null(BranchScopes.Effective([TenantRoles.ReservationAgent], []));
+        Assert.Null(BranchScopes.Effective([TenantRoles.Owner, TenantRoles.ReservationAgent], ["b1"]));
+        Assert.Equal(SortedBranches, BranchScopes.Effective([TenantRoles.ReservationAgent], ["b", "a"]));
+    }
+
+    [Fact]
+    public void A_booking_is_in_scope_when_picked_up_or_returned_at_one_of_the_branches()
+    {
+        Assert.True(BranchScopes.Covers(null, "x", "y"));
+        Assert.True(BranchScopes.Covers(["b1"], "B1", "y"));
+        Assert.True(BranchScopes.Covers(["b1"], "x", "b1"));
+        Assert.False(BranchScopes.Covers(["b1"], "x", "y"));
+        Assert.False(BranchScopes.Covers(["b1"], null, null));
+    }
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
 }

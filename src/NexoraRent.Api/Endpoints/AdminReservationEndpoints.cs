@@ -20,26 +20,30 @@ internal static partial class AdminReservationEndpoints
     {
         var reservations = api.MapGroup("/admin/reservations").WithTags("Admin: reservations").RequireStaff(Permissions.ReservationsRead);
 
-        reservations.MapGet("/", ListAsync).WithName("AdminListReservations");
-        reservations.MapGet("/calendar", async (RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken) =>
-                Results.Ok(new { calendar = await repository.CalendarAsync(tenant.Id, cancellationToken) }))
+        // Branch-aware (ADR 18): lists show a scoped member their branches' bookings, and the routes
+        // about one booking answer only for those.
+        reservations.MapGet("/", ListAsync).BranchAware().WithName("AdminListReservations");
+        reservations.MapGet("/calendar", async (HttpContext context, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken) =>
+                Results.Ok(new { calendar = await repository.CalendarAsync(tenant.Id, context.Staff().BranchIds, cancellationToken) }))
+            .BranchAware()
             .WithName("AdminReservationCalendar");
-        reservations.MapPost("/", CreateAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminCreateReservation");
-        reservations.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminUpdateReservationStatus");
-        reservations.MapPut("/{id}/extend", ExtendAsync).RequirePermission(Permissions.ReservationsManage).WithName("AdminExtendReservation");
-        reservations.MapGet("/{id}/invoice", InvoiceAsync).WithName("AdminReservationInvoice");
+        reservations.MapPost("/", CreateAsync).RequirePermission(Permissions.ReservationsManage).BranchAware().WithName("AdminCreateReservation");
+        reservations.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.ReservationsManage).ScopedToReservation("id").WithName("AdminUpdateReservationStatus");
+        reservations.MapPut("/{id}/extend", ExtendAsync).RequirePermission(Permissions.ReservationsManage).ScopedToReservation("id").WithName("AdminExtendReservation");
+        reservations.MapGet("/{id}/invoice", InvoiceAsync).ScopedToReservation("id").WithName("AdminReservationInvoice");
 
         return api;
     }
 
     private static async Task<IResult> ListAsync(
-        string? status, string? car_id, string? search, string? page, string? limit, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken)
+        string? status, string? car_id, string? search, string? page, string? limit, HttpContext context, RequestTenant tenant, IAdminReservationRepository repository, CancellationToken cancellationToken)
     {
         // Express skips empty filters and the status "all".
         var filter = new AdminReservationFilter(
             string.IsNullOrEmpty(status) || status == "all" ? null : status,
             string.IsNullOrEmpty(car_id) ? null : car_id,
-            string.IsNullOrEmpty(search) ? null : search);
+            string.IsNullOrEmpty(search) ? null : search,
+            context.Staff().BranchIds);
         var paging = Paging.FromRaw(page, limit, DefaultLimit);
         var result = await repository.ListAsync(tenant.Id, filter, paging, cancellationToken);
         return Results.Ok(new { reservations = result.Reservations, total = result.Total, page = paging.Page });
@@ -64,6 +68,12 @@ internal static partial class AdminReservationEndpoints
         if (request is null)
         {
             return ErrorHandling.ValidationFailed(issues);
+        }
+
+        // A scoped member books only at their branches (ADR 18).
+        if (!BranchScopes.Covers(context.Staff().BranchIds, request.PickupLocation, request.DropoffLocation))
+        {
+            return ErrorHandling.Error(StatusCodes.Status403Forbidden, "The pickup or the return branch must be one of yours");
         }
 
         try

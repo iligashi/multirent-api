@@ -35,12 +35,15 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             SELECT id, email, role_key, expires_at FROM tenant_invitations
             WHERE tenant_id = @tenantId AND {OpenInvitation}
             ORDER BY created_at DESC, id;
+            SELECT membership_id, branch_id FROM membership_branch_scopes WHERE tenant_id = @tenantId ORDER BY membership_id, branch_id;
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
-        var members = Members(await results.ReadAsync<MemberRow>());
-        var invitations = (await results.ReadAsync<InvitationRow>()).Select(row => row.ToInvitation()).ToList();
+        var rows = await results.ReadAsync<MemberRow>();
+        var invitationRows = await results.ReadAsync<InvitationRow>();
+        var members = Members(rows, Scopes(await results.ReadAsync<ScopeRow>()));
+        var invitations = invitationRows.Select(row => row.ToInvitation()).ToList();
         return new CompanyStaffList(members, invitations);
     }
 
@@ -151,8 +154,13 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             return new StaffChange(StaffChangeStatus.RoleNotAllowed);
         }
 
-        await connection.ExecuteAsync(new CommandDefinition("""
+        // An owner always works across the whole company (ADR 18).
+        var unscope = roleKeys.Contains(TenantRoles.Owner)
+            ? "DELETE FROM membership_branch_scopes WHERE tenant_id = @tenantId AND membership_id = @membershipId;"
+            : string.Empty;
+        await connection.ExecuteAsync(new CommandDefinition($"""
             DELETE FROM membership_role_assignments WHERE tenant_id = @tenantId AND membership_id = @membershipId;
+            {unscope}
             UPDATE tenant_memberships SET permissions_version = permissions_version + 1 WHERE tenant_id = @tenantId AND id = @membershipId;
             """, new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
         await connection.ExecuteAsync(new CommandDefinition(
@@ -200,6 +208,50 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         return new StaffChange(StaffChangeStatus.Changed, member);
     }
 
+    public async Task<StaffChange> SetBranchesAsync(
+        string tenantId, StaffActor actor, string membershipId, IReadOnlyList<string> branchIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(branchIds);
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
+
+        var current = await LockMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
+        if (current is null)
+        {
+            return new StaffChange(StaffChangeStatus.NotFound);
+        }
+
+        membershipId = current.MembershipId;
+        if (CompanyStaffRules.CheckScope(actor, membershipId, current.Roles, branchIds) is not StaffChangeStatus.Changed and var refused)
+        {
+            return new StaffChange(refused);
+        }
+
+        // The ids as stored, and every one a branch of this company. An array, which Dapper expands for IN.
+        var stored = branchIds.Count == 0
+            ? []
+            : (await connection.QueryAsync<string>(new CommandDefinition(
+                "SELECT id FROM branches WHERE tenant_id = @tenantId AND id IN @branchIds",
+                new { tenantId, branchIds = branchIds.ToArray() }, transaction, cancellationToken: cancellationToken))).AsList();
+        if (stored.Count != branchIds.Count)
+        {
+            return new StaffChange(StaffChangeStatus.BranchNotFound);
+        }
+
+        await connection.ExecuteAsync(new CommandDefinition("""
+            DELETE FROM membership_branch_scopes WHERE tenant_id = @tenantId AND membership_id = @membershipId;
+            UPDATE tenant_memberships SET permissions_version = permissions_version + 1 WHERE tenant_id = @tenantId AND id = @membershipId;
+            """, new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
+        await connection.ExecuteAsync(new CommandDefinition(
+            "INSERT INTO membership_branch_scopes (tenant_id, membership_id, branch_id) VALUES (@tenantId, @membershipId, @branchId)",
+            stored.Select(branchId => new { tenantId, membershipId, branchId }), transaction, cancellationToken: cancellationToken));
+
+        var member = await ReadMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new StaffChange(StaffChangeStatus.Changed, member);
+    }
+
     /// <summary>
     /// Locks the company's row, then reads whether the actor may manage owners from their membership
     /// as it is now, under that lock. Every staff change takes the lock first, so none can change the
@@ -235,31 +287,44 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             return null;
         }
 
-        await connection.ExecuteAsync(new CommandDefinition(
-            "SELECT role_key FROM membership_role_assignments WHERE tenant_id = @tenantId AND membership_id = @membershipId FOR UPDATE",
-            new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
+        await connection.ExecuteAsync(new CommandDefinition("""
+            SELECT role_key FROM membership_role_assignments WHERE tenant_id = @tenantId AND membership_id = @membershipId FOR UPDATE;
+            SELECT branch_id FROM membership_branch_scopes WHERE tenant_id = @tenantId AND membership_id = @membershipId FOR UPDATE;
+            """, new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
         return await ReadMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
     }
 
     private static async Task<StaffMember> ReadMemberAsync(
         MySqlConnection connection, MySqlTransaction transaction, string tenantId, string membershipId, CancellationToken cancellationToken)
     {
-        var rows = await connection.QueryAsync<MemberRow>(new CommandDefinition(
-            $"{MemberColumns} WHERE m.tenant_id = @tenantId AND m.id = @membershipId ORDER BY a.role_key",
-            new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
-        return Members(rows).Single();
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition($"""
+            {MemberColumns} WHERE m.tenant_id = @tenantId AND m.id = @membershipId ORDER BY a.role_key;
+            SELECT membership_id, branch_id FROM membership_branch_scopes WHERE tenant_id = @tenantId AND membership_id = @membershipId ORDER BY branch_id;
+            """, new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
+        var rows = await results.ReadAsync<MemberRow>();
+        return Members(rows, Scopes(await results.ReadAsync<ScopeRow>())).Single();
     }
 
-    private static List<StaffMember> Members(IEnumerable<MemberRow> rows) =>
+    private static ILookup<string, string> Scopes(IEnumerable<ScopeRow> rows) =>
+        rows.ToLookup(row => row.MembershipId, row => row.BranchId, StringComparer.OrdinalIgnoreCase);
+
+    private static List<StaffMember> Members(IEnumerable<MemberRow> rows, ILookup<string, string> scopes) =>
         rows.GroupBy(row => row.MembershipId, StringComparer.Ordinal)
             .Select(group =>
             {
                 var first = group.First();
                 return new StaffMember(
                     first.MembershipId, first.UserId, first.Email, first.FirstName, first.LastName, first.Status,
-                    group.Select(row => row.RoleKey).OfType<string>().ToList());
+                    group.Select(row => row.RoleKey).OfType<string>().ToList(),
+                    [.. scopes[first.MembershipId]]);
             })
             .ToList();
+
+    private sealed class ScopeRow
+    {
+        public string MembershipId { get; init; } = string.Empty;
+        public string BranchId { get; init; } = string.Empty;
+    }
 
     private sealed class MemberRow
     {

@@ -27,6 +27,7 @@ internal static partial class AdminDocumentScanEndpoints
         var scans = api.MapGroup("/admin/reservations/{reservationId}/drivers/{driverId}/scans")
             .WithTags("Admin: drivers")
             .RequireStaff(Permissions.CustomerDocumentsRead)
+            .ScopedToReservation("reservationId")
             .AuditReads();
 
         scans.MapGet("/", ListAsync).WithName("AdminListDocumentScans");

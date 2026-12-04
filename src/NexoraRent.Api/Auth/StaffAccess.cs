@@ -15,6 +15,8 @@ namespace NexoraRent.Api.Auth;
 /// 403 "Manager access required", the message managers-only routes had before.</item>
 /// <item>A platform user sends <c>X-Support-Session</c> instead (ADR 9): the tenant and the
 /// permissions come from their open session, and every request is recorded.</item>
+/// <item>A member limited to some branches (ADR 18) reaches only routes marked
+/// <see cref="BranchAware{TBuilder}"/>; every other route refuses them.</item>
 /// </list>
 /// The resolved <see cref="StaffContext"/> is available to endpoints through
 /// <see cref="StaffAccessExtensions.Staff"/>.
@@ -38,9 +40,37 @@ internal static class StaffAccess
     public static RouteHandlerBuilder RequirePermission(this RouteHandlerBuilder endpoint, string permission, string message = "Manager access required") =>
         endpoint.AddEndpointFilter(new PermissionFilter(permission, message));
 
+    /// <summary>
+    /// Opens the route (or group) to members limited to some branches (ADR 18). Mark a route only
+    /// once it filters what it reads and writes by <see cref="StaffContext.BranchIds"/>.
+    /// </summary>
+    public static TBuilder BranchAware<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(BranchAwareMetadata.Instance);
+
+    /// <summary>
+    /// A branch-aware route about one booking, named by the route value <paramref name="routeValue"/>:
+    /// a scoped member gets 404 unless it is picked up or returned at one of their branches.
+    /// </summary>
+    public static TBuilder ScopedToReservation<TBuilder>(this TBuilder builder, string routeValue)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.BranchAware();
+        builder.AddEndpointFilter(new ReservationScopeFilter(routeValue));
+        return builder;
+    }
+
     internal static StaffContext? Get(HttpContext context) => context.Items[ContextItem] as StaffContext;
 
     private static readonly IResult AdminRequired = ErrorHandling.Error(StatusCodes.Status403Forbidden, "Admin access required");
+
+    private static readonly IResult BranchLimited = ErrorHandling.Error(
+        StatusCodes.Status403Forbidden, "Your access is limited to some branches; this covers the whole company");
+
+    private sealed class BranchAwareMetadata
+    {
+        public static readonly BranchAwareMetadata Instance = new();
+    }
 
     private sealed class StaffFilter(string? permission) : IEndpointFilter
     {
@@ -87,10 +117,17 @@ internal static class StaffAccess
                 return AdminRequired;
             }
 
-            var staff = new StaffContext(membership.TenantId, membership.MembershipId, RolePermissions.For(membership.Roles));
+            var staff = new StaffContext(
+                membership.TenantId, membership.MembershipId, RolePermissions.For(membership.Roles), BranchIds: membership.BranchIds);
             if (permission is not null && !staff.Has(permission))
             {
                 return AdminRequired;
+            }
+
+            // Deny by default: a route serves scoped members only once it is marked branch-aware.
+            if (staff.IsScoped && http.GetEndpoint()?.Metadata.GetMetadata<BranchAwareMetadata>() is null)
+            {
+                return BranchLimited;
             }
 
             http.Items[ContextItem] = staff;
@@ -160,6 +197,26 @@ internal static class StaffAccess
                 http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaffAccess))
                     .LogError(exception, "Support session request {EventId} status could not be recorded", eventId);
             }
+        }
+    }
+
+    private sealed class ReservationScopeFilter(string routeValue) : IEndpointFilter
+    {
+        public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        {
+            var http = context.HttpContext;
+            var staff = Get(http) ?? throw new InvalidOperationException("ScopedToReservation needs RequireStaff first.");
+            if (staff.BranchIds is not { } branchIds)
+            {
+                return await next(context);
+            }
+
+            var id = http.Request.RouteValues[routeValue] as string;
+            var inScope = id is not null && await http.RequestServices.GetRequiredService<IBranchScopeRepository>()
+                .ReservationInScopeAsync(staff.TenantId, id, branchIds, http.RequestAborted);
+
+            // As for another company's booking: whether it exists is not told.
+            return inScope ? await next(context) : ErrorHandling.Error(StatusCodes.Status404NotFound, "Reservation not found");
         }
     }
 

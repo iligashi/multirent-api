@@ -34,6 +34,9 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
 
     private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
 
+    /// <summary>A booking within a scoped member's branches (ADR 18); bind <c>@branchIds</c> as an array.</summary>
+    private const string InScope = "(r.pickup_location IN @branchIds OR r.dropoff_location IN @branchIds)";
+
     public async Task<AdminReservationPage> ListAsync(string tenantId, AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
@@ -55,6 +58,11 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             conditions.Add("(r.reservation_no LIKE @search OR r.guest_name LIKE @search OR CONCAT(u.first_name, ' ', u.last_name) LIKE @search)");
         }
 
+        if (filter.BranchIds is not null)
+        {
+            conditions.Add(InScope);
+        }
+
         var where = $"WHERE {string.Join(" AND ", conditions)}";
         var sql = $"""
             SELECT {Columns}, c.brand, c.model, {Customer}
@@ -73,6 +81,7 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
             status = filter.Status,
             carId = filter.CarId,
             search = filter.Search is null ? null : SqlLike.Contains(filter.Search),
+            branchIds = Scope(filter.BranchIds),
             limit = paging.Limit,
             offset = paging.Offset,
         }, cancellationToken: cancellationToken));
@@ -81,22 +90,29 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
         return new AdminReservationPage(reservations, await results.ReadSingleAsync<int>());
     }
 
-    public async Task<IReadOnlyList<CarCalendar>> CalendarAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CarCalendar>> CalendarAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken)
     {
+        const string open = "r.status NOT IN ('cancelled', 'rejected', 'expired')";
+        var carScope = branchIds is null
+            ? string.Empty
+            : $" AND (c.home_branch_id IN @branchIds OR EXISTS (SELECT 1 FROM reservations r WHERE r.tenant_id = c.tenant_id AND r.car_id = c.id AND {open} AND {InScope}))";
+        var bookingScope = branchIds is null ? string.Empty : $" AND {InScope}";
+
         // Two queries in place of Express's one query per car.
-        const string sql = """
-            SELECT c.id AS car_id, CONCAT(c.brand, ' ', c.model) AS car_name FROM cars c WHERE c.tenant_id = @tenantId ORDER BY c.brand, c.model, c.id;
+        var sql = $"""
+            SELECT c.id AS car_id, CONCAT(c.brand, ' ', c.model) AS car_name FROM cars c WHERE c.tenant_id = @tenantId{carScope} ORDER BY c.brand, c.model, c.id;
 
             SELECT r.car_id, r.id, r.pickup_date AS start, r.dropoff_date AS `end`, r.status,
               COALESCE(r.guest_name, CONCAT(u.first_name, ' ', u.last_name)) AS customer
             FROM reservations r
             LEFT JOIN customer_accounts u ON u.tenant_id = r.tenant_id AND u.id = r.customer_account_id
-            WHERE r.tenant_id = @tenantId AND r.status NOT IN ('cancelled', 'rejected', 'expired')
+            WHERE r.tenant_id = @tenantId AND {open}{bookingScope}
             ORDER BY r.pickup_date, r.id;
             """;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(
+            sql, new { tenantId, branchIds = Scope(branchIds) }, cancellationToken: cancellationToken));
         var cars = (await results.ReadAsync<(string CarId, string CarName)>()).AsList();
         var bookings = (await results.ReadAsync<CalendarRow>()).ToLookup(row => row.CarId, StringComparer.Ordinal);
 
@@ -355,6 +371,10 @@ public sealed class AdminReservationRepository(MySqlConnectionFactory connection
         await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             "SELECT car_id FROM reservations WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken))
         ?? throw new ReservationException(ReservationFailure.NotFound, "Reservation not found");
+
+    /// <summary>The scope as an array, which Dapper expands for <c>IN</c> (a list would go through the JSON handler); never empty.</summary>
+    private static string[]? Scope(IReadOnlyList<string>? branchIds) =>
+        branchIds is null ? null : branchIds.Count == 0 ? [string.Empty] : [.. branchIds];
 
     private static string Text(DateTime value) => value.ToString(DateTimeFormat, CultureInfo.InvariantCulture);
 
