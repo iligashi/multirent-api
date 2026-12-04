@@ -147,6 +147,15 @@ public sealed class AdminCarRepository(MySqlConnectionFactory connections) : IAd
             "SELECT COUNT(*) FROM cars WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) > 0;
     }
 
+    public async Task<bool> SetAvailableAsync(string tenantId, string id, bool available, CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition(
+            "UPDATE cars SET is_available = @available WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id, available }, cancellationToken: cancellationToken));
+        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM cars WHERE tenant_id = @tenantId AND id = @id", new { tenantId, id }, cancellationToken: cancellationToken)) > 0;
+    }
+
     public async Task<CarAvailability?> ToggleAsync(string tenantId, string id, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);

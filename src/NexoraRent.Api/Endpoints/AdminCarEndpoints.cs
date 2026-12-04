@@ -1,5 +1,6 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
+using NexoraRent.Core;
 using NexoraRent.Core.Cars;
 using NexoraRent.Core.Tenancy;
 
@@ -27,6 +28,8 @@ internal static class AdminCarEndpoints
         cars.MapPost("/", CreateAsync).RequirePermission(Permissions.FleetManage).BranchAware().WithName("AdminCreateCar");
         cars.MapPut("/{id}", UpdateAsync).RequirePermission(Permissions.FleetManage).ScopedToCar("id").WithName("AdminUpdateCar");
         cars.MapDelete("/{id}", DeactivateAsync).RequirePermission(Permissions.FleetManage).ScopedToCar("id").WithName("AdminDeactivateCar");
+        // Bulk (each car as by its own route): a scoped member's cars outside their branches are "Car not found".
+        cars.MapPost("/bulk/availability", SetAvailabilityAsync).RequirePermission(Permissions.FleetManage).BranchAware().WithName("AdminBulkCarAvailability");
         cars.MapPatch("/{id}/toggle", ToggleAsync).RequirePermission(Permissions.FleetManage).ScopedToCar("id").WithName("AdminToggleCar");
         // Express's upload limiter covers every route under /cars/:id/images.
         cars.MapPost("/{id}/images/url", AddImageAsync).RequirePermission(Permissions.FleetManage).ScopedToCar("id").RequireRateLimiting(RateLimiting.UploadsPolicy).WithName("AdminAddCarImageByUrl");
@@ -111,6 +114,28 @@ internal static class AdminCarEndpoints
         await repository.ToggleAsync(tenant.Id, id, cancellationToken) is { } car
             ? Results.Ok(new { car })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CarNotFound);
+
+    private static async Task<IResult> SetAvailabilityAsync(
+        HttpContext context, RequestTenant tenant, IAdminCarRepository repository, IBranchScopeRepository scopes, CancellationToken cancellationToken)
+    {
+        var (body, ids, error) = await BulkActions.ReadAsync(context.Request, cancellationToken);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        if (BulkRequest.ReadFlag(body, "is_available") is not { } available)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, "is_available must be true or false");
+        }
+
+        var branchIds = context.Staff().BranchIds;
+        return await BulkActions.RunAsync(context, ids, new { is_available = available }, async (id, token) =>
+            (branchIds is null || await scopes.CarInScopeAsync(tenant.Id, id, branchIds, token))
+            && await repository.SetAvailableAsync(tenant.Id, id, available, token)
+                ? null
+                : CarNotFound);
+    }
 
     private static async Task<IResult> AddImageAsync(string id, HttpContext context, RequestTenant tenant, IAdminCarRepository repository, CancellationToken cancellationToken)
     {

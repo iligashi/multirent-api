@@ -26,6 +26,7 @@ internal static class AdminOverviewEndpoints
         admin.MapGet("/customers", ListCustomersAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminListCustomers");
         admin.MapGet("/customers/{id}", GetCustomerAsync).RequirePermission(Permissions.CustomersRead, "Admin access required").WithName("AdminGetCustomer");
         admin.MapGet("/messages", ListMessagesAsync).RequirePermission(Permissions.MessagesRead, "Admin access required").WithName("AdminListMessages");
+        admin.MapPost("/messages/bulk/read", MarkMessagesReadAsync).RequirePermission(Permissions.MessagesUpdate, "Admin access required").WithName("AdminBulkMarkMessagesRead");
         admin.MapPut("/messages/{id}/read", MarkMessageReadAsync).RequirePermission(Permissions.MessagesUpdate, "Admin access required").WithName("AdminMarkMessageRead");
         admin.MapGet("/settings", ListSettingsAsync).RequirePermission(Permissions.SettingsRead, "Admin access required").WithName("AdminListSettings");
         admin.MapPut("/settings", SaveSettingsAsync).RequirePermission(Permissions.SettingsManage).WithName("AdminSaveSettings");
@@ -59,6 +60,13 @@ internal static class AdminOverviewEndpoints
         await repository.MarkReadAsync(tenant.Id, id, cancellationToken)
             ? Results.Ok(new { message = "Marked as read" })
             : ErrorHandling.Error(StatusCodes.Status404NotFound, "Message not found");
+
+    private static async Task<IResult> MarkMessagesReadAsync(HttpContext context, RequestTenant tenant, IContactMessageRepository repository, CancellationToken cancellationToken)
+    {
+        var (_, ids, error) = await BulkActions.ReadAsync(context.Request, cancellationToken);
+        return error ?? await BulkActions.RunAsync(context, ids, new { is_read = true }, async (id, token) =>
+            await repository.MarkReadAsync(tenant.Id, id, token) ? null : "Message not found");
+    }
 
     private static async Task<IResult> ListSettingsAsync(RequestTenant tenant, ISettingsRepository repository, CancellationToken cancellationToken) =>
         Results.Ok(new { settings = await repository.ListAsync(tenant.Id, cancellationToken) });

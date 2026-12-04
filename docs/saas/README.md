@@ -180,6 +180,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [17](../adr/0017-company-staff-management.md) | A company invites and manages its own staff; owners only by owners, nobody changes themselves | ADR-0004 | accepted |
 | [18](../adr/0018-staff-branch-scopes.md) | Staff can be limited to some branches; routes are closed to them unless branch-aware | ADR-0017 | accepted |
 | [19](../adr/0019-recent-sign-in-for-sensitive-actions.md) | Owner changes need a sign-in in the last 5 minutes; re-authentication renews it | ADR-0006 | accepted |
+| [20](../adr/0020-bulk-actions.md) | Bulk actions: one change for up to 100 bookings, cars, reviews or messages, each answered on its own | — | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
