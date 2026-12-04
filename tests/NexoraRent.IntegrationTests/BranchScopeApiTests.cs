@@ -162,7 +162,13 @@ public class BranchScopeApiTests(ApiFixture api)
         }
 
         using var response = await api.CreateClient().SendAsync(request, Cancel);
+        // The invoice answers with a PDF: only JSON is parsed.
+        if (response.Content.Headers.ContentType?.MediaType != "application/json")
+        {
+            return (response.StatusCode, default);
+        }
+
         var text = await response.Content.ReadAsStringAsync(Cancel);
-        return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+        return (response.StatusCode, JsonDocument.Parse(text).RootElement.Clone());
     }
 }
