@@ -36,8 +36,12 @@ invitation never brings back more than it says.
   owner role only, is needed to invite an owner, grant or take away the owner role, or change an
   owner's roles or status. Administrators manage everyone else.
 - **Nobody changes their own roles or status.** No one can lock themselves out or raise their own
-  access. With the rule above, a company always keeps an active owner: only another owner can
-  take an owner's role or access away, and that owner remains.
+  access. Ids are compared as MySQL compares them, whatever their case. With the rule above, a
+  company always keeps an active owner: only another owner can take an owner's role or access
+  away, and that owner remains.
+- **One change at a time per company.** Every staff change locks the company's row first and
+  reads the actor's own roles again under that lock, so two owners demoting each other at the same
+  moment run one after the other, and the second is refused.
 - **No new legacy role.** `operations_staff_legacy` stays on those who have it, but is not
   offered for invitations or new grants.
 - **Platform staff never join a company** with any role (ADR 9): they work through support

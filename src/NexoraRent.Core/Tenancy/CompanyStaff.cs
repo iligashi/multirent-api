@@ -83,7 +83,8 @@ public static class CompanyStaffRules
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(currentRoles);
-        if (string.Equals(actor.MembershipId, membershipId, StringComparison.Ordinal))
+        // Ids are compared as MySQL compares them (case-insensitive), so a re-cased id is still yourself.
+        if (string.Equals(actor.MembershipId, membershipId, StringComparison.OrdinalIgnoreCase))
         {
             return StaffChangeStatus.Self;
         }

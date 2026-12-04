@@ -114,6 +114,15 @@ public class StaffApiTests(ApiFixture api)
                 SendAsync(HttpMethod.Put, $"/api/v1/admin/staff/{world.Ids.Membership}/status", owner, new { status = "removed" }),
                 HttpStatusCode.Conflict, "You cannot change your own roles or access");
 
+            // MySQL matches ids whatever their case, so an id in capitals is still yourself.
+            await AssertErrorAsync(
+                SendAsync(HttpMethod.Put, $"/api/v1/admin/staff/{world.Ids.Membership.ToUpperInvariant()}/status", owner, new { status = "suspended" }),
+                HttpStatusCode.Conflict, "You cannot change your own roles or access");
+            await AssertErrorAsync(
+                SendAsync(HttpMethod.Put, $"/api/v1/admin/staff/{world.Ids.Membership.ToUpperInvariant()}/roles", owner, new { role_keys = new[] { TenantRoles.Accountant } }),
+                HttpStatusCode.Conflict, "You cannot change your own roles or access");
+            Assert.Equal(new[] { TenantRoles.Owner }, await RolesAsync(db, world, world.Ids.Membership));
+
             // Someone already on the staff, platform staff and roles that cannot be given are refused.
             await AssertErrorAsync(
                 SendAsync(HttpMethod.Post, "/api/v1/admin/staff/invitations", admin, new { email = adminEmail, role_key = TenantRoles.Accountant }),

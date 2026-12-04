@@ -25,6 +25,7 @@ public class CompanyStaffTests
     {
         Assert.Equal(StaffChangeStatus.Self, CompanyStaffRules.CheckChange(Owner, Me, [TenantRoles.Owner], [TenantRoles.Administrator]));
         Assert.Equal(StaffChangeStatus.Self, CompanyStaffRules.CheckChange(Admin, Me, [TenantRoles.Administrator], newRoles: null));
+        Assert.Equal(StaffChangeStatus.Self, CompanyStaffRules.CheckChange(Owner with { MembershipId = "ab-cd" }, "AB-CD", [TenantRoles.Owner], newRoles: null));
     }
 
     [Fact]

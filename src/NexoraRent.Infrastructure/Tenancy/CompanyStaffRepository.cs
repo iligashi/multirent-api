@@ -7,9 +7,11 @@ using NexoraRent.Infrastructure.Data;
 namespace NexoraRent.Infrastructure.Tenancy;
 
 /// <summary>
-/// A company's staff and invitations (ADR 17). Every change locks the row it changes, checks the
-/// rules of <see cref="CompanyStaffRules"/> against what it locked, and bumps the membership's
-/// <c>permissions_version</c>.
+/// A company's staff and invitations (ADR 17). Every change first locks the company's row, so staff
+/// changes of one company run one at a time, and reads the actor's own roles again under that lock:
+/// two owners demoting each other at once cannot both pass on what they were when their requests
+/// began. It then checks the rules of <see cref="CompanyStaffRules"/> against the rows it locked and
+/// bumps the membership's <c>permissions_version</c>.
 /// </summary>
 public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) : ICompanyStaffRepository
 {
@@ -45,17 +47,15 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
     public async Task<StaffInvite> InviteAsync(
         string tenantId, StaffActor actor, string invitedByUserId, string email, string roleKey, string tokenHash, CancellationToken cancellationToken)
     {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Also keeps two invitations to one email from both staying open.
+        actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
         if (CompanyStaffRules.CheckInvitation(actor, roleKey) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffInvite(refused);
         }
-
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-
-        // The company's row, so two invitations to one email cannot both stay open.
-        await connection.ExecuteAsync(new CommandDefinition(
-            "SELECT id FROM tenants WHERE id = @tenantId FOR UPDATE", new { tenantId }, transaction, cancellationToken: cancellationToken));
 
         var facts = await connection.QuerySingleAsync<InviteFacts>(new CommandDefinition($"""
             SELECT
@@ -103,6 +103,7 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
 
         var roleKey = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
             $"SELECT role_key FROM tenant_invitations WHERE tenant_id = @tenantId AND id = @invitationId AND {OpenInvitation} FOR UPDATE",
@@ -130,6 +131,7 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         ArgumentNullException.ThrowIfNull(roleKeys);
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
 
         var current = await LockMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
         if (current is null)
@@ -137,6 +139,8 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             return new StaffChange(StaffChangeStatus.NotFound);
         }
 
+        // The id as stored, not as sent: the self check must see the same row MySQL matched.
+        membershipId = current.MembershipId;
         if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, roleKeys) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffChange(refused);
@@ -164,6 +168,7 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
 
         var current = await LockMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
         if (current is null)
@@ -171,6 +176,7 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             return new StaffChange(StaffChangeStatus.NotFound);
         }
 
+        membershipId = current.MembershipId;
         if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, newRoles: null) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffChange(refused);
@@ -192,6 +198,29 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         var member = await ReadMemberAsync(connection, transaction, tenantId, membershipId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new StaffChange(StaffChangeStatus.Changed, member);
+    }
+
+    /// <summary>
+    /// Locks the company's row, then reads whether the actor may manage owners from their membership
+    /// as it is now, under that lock. Every staff change takes the lock first, so none can change the
+    /// actor's roles between this read and the end of the transaction.
+    /// </summary>
+    private static async Task<StaffActor> LockCompanyAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, StaffActor actor, CancellationToken cancellationToken)
+    {
+        await connection.ExecuteAsync(new CommandDefinition(
+            "SELECT id FROM tenants WHERE id = @tenantId FOR UPDATE", new { tenantId }, transaction, cancellationToken: cancellationToken));
+        if (actor.MembershipId is null)
+        {
+            return actor with { ManagesOwners = false };
+        }
+
+        var roles = await connection.QueryAsync<string>(new CommandDefinition("""
+            SELECT a.role_key FROM tenant_memberships m
+            JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
+            WHERE m.tenant_id = @tenantId AND m.id = @MembershipId AND m.status = 'active'
+            """, new { tenantId, actor.MembershipId }, transaction, cancellationToken: cancellationToken));
+        return actor with { ManagesOwners = RolePermissions.For(roles).Contains(Permissions.StaffOwnersManage) };
     }
 
     /// <summary>An active or suspended member, locked with their role rows; null for a removed or unknown one.</summary>
