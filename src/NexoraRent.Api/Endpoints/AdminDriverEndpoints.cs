@@ -21,6 +21,7 @@ internal static class AdminDriverEndpoints
         var drivers = api.MapGroup("/admin/reservations/{reservationId}/drivers")
             .WithTags("Admin: drivers")
             .RequireStaff(Permissions.CustomerDocumentsRead)
+            .ScopedToReservation("reservationId")
             .AuditReads();
 
         drivers.MapGet("/", ListAsync).WithName("AdminListRentalDrivers");

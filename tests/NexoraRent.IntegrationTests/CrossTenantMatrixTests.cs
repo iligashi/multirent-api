@@ -322,6 +322,7 @@ internal static class CrossTenantMatrix
         Read("GET /api/v1/admin/staff", Actor.Staff),
         Hide("PUT /api/v1/admin/staff/{membershipId}/roles", Actor.Staff, (o, f) => $"{V1}/admin/staff/{f.Membership}/roles", (o, f) => Json("""{"role_keys":["reservation_agent"]}""")),
         Hide("PUT /api/v1/admin/staff/{membershipId}/status", Actor.Staff, (o, f) => $"{V1}/admin/staff/{f.Membership}/status", (o, f) => Json("""{"status":"suspended"}""")),
+        Hide("PUT /api/v1/admin/staff/{membershipId}/branches", Actor.Staff, (o, f) => $"{V1}/admin/staff/{f.Membership}/branches", (o, f) => Json("""{"branch_ids":[]}""")),
         Hide("DELETE /api/v1/admin/staff/invitations/{invitationId}", Actor.Staff, (o, f) => $"{V1}/admin/staff/invitations/{f.Invitation}"),
         Read("GET /api/v1/admin/extras", Actor.Staff),
         Hide("PUT /api/v1/admin/reviews/{id}/approve", Actor.Staff, (o, f) => $"{V1}/admin/reviews/{f.Review}/approve"),

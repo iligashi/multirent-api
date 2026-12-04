@@ -34,7 +34,8 @@ public sealed record AdminCreatedReservation : Reservation
 public sealed record AdminReservationPage(IReadOnlyList<AdminReservation> Reservations, int Total);
 
 /// <summary>The filters of <c>GET /admin/reservations</c>; null means no filter.</summary>
-public sealed record AdminReservationFilter(string? Status, string? CarId, string? Search);
+/// <summary>The list's filters; <paramref name="BranchIds"/> is a scoped member's branches (ADR 18), null for the whole company.</summary>
+public sealed record AdminReservationFilter(string? Status, string? CarId, string? Search, IReadOnlyList<string>? BranchIds = null);
 
 /// <summary>One car's row of <c>GET /admin/reservations/calendar</c>.</summary>
 public sealed record CarCalendar(string CarId, string CarName, IReadOnlyList<CalendarBooking> Reservations);
@@ -203,8 +204,12 @@ public interface IAdminReservationRepository
 {
     Task<AdminReservationPage> ListAsync(string tenantId, AdminReservationFilter filter, Paging paging, CancellationToken cancellationToken);
 
-    /// <summary>Every car, by brand and model, with the bookings that hold it.</summary>
-    Task<IReadOnlyList<CarCalendar>> CalendarAsync(string tenantId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Every car, by brand and model, with the bookings that hold it. For a scoped member
+    /// (<paramref name="branchIds"/> not null, ADR 18): only bookings picked up or returned at their
+    /// branches, and only the cars of those bookings and the cars based at their branches.
+    /// </summary>
+    Task<IReadOnlyList<CarCalendar>> CalendarAsync(string tenantId, IReadOnlyList<string>? branchIds, CancellationToken cancellationToken);
 
     /// <summary>
     /// Changes the status under the car's lock, refusing a change to a status that holds the car

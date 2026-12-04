@@ -39,10 +39,11 @@ internal static class CatalogEndpoints
         var admin = api.MapGroup("/admin").WithTags("Admin: catalog").RequireStaff();
 
         // Every branch, closed ones too: the branch list and the booking form (which offers only
-        // the open ones) both read it.
-        admin.MapGet("/branches", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { branches = await catalog.ListBranchesAsync(tenant.Id, cancellationToken) }))
+        // the open ones) both read it. A scoped member sees only their branches (ADR 18).
+        admin.MapGet("/branches", async (HttpContext context, RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
+                Results.Ok(new { branches = InScope(context, await catalog.ListBranchesAsync(tenant.Id, cancellationToken), branch => branch.Id) }))
             .RequirePermission(Permissions.ReservationsRead)
+            .BranchAware()
             .WithName("AdminListBranches");
         admin.MapPost("/branches", CreateBranchAsync)
             .RequirePermission(Permissions.SettingsManage)
@@ -52,17 +53,27 @@ internal static class CatalogEndpoints
             .WithName("AdminUpdateBranch");
 
         // Before ADR 14: the open branches under the old key.
-        admin.MapGet("/locations", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
-                Results.Ok(new { locations = await catalog.ListActiveBranchesAsync(tenant.Id, brandId: null, cancellationToken) }))
+        admin.MapGet("/locations", async (HttpContext context, RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
+                Results.Ok(new { locations = InScope(context, await catalog.ListActiveBranchesAsync(tenant.Id, brandId: null, cancellationToken), branch => branch.Id) }))
             .RequirePermission(Permissions.ReservationsRead)
+            .BranchAware()
             .WithName("AdminListLocations");
+
+        // The company's extras, which every booking form needs, scoped or not.
         admin.MapGet("/extras", async (RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken) =>
                 Results.Ok(new { extras = await catalog.ListActiveExtrasAsync(tenant.Id, cancellationToken) }))
             .RequirePermission(Permissions.ReservationsRead)
+            .BranchAware()
             .WithName("AdminListExtras");
 
         return api;
     }
+
+    /// <summary>The branches a scoped member works in (ADR 18); every branch for everyone else.</summary>
+    private static IEnumerable<T> InScope<T>(HttpContext context, IEnumerable<T> branches, Func<T, string> id) =>
+        context.Staff().BranchIds is { } scope
+            ? branches.Where(branch => scope.Contains(id(branch), StringComparer.OrdinalIgnoreCase))
+            : branches;
 
     private static async Task<IResult> CreateBranchAsync(HttpContext context, RequestTenant tenant, ICatalogRepository catalog, CancellationToken cancellationToken)
     {
