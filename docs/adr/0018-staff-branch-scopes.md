@@ -34,7 +34,7 @@ now:
 | `POST /admin/reservations` | The pickup or the return branch must be one of theirs. |
 | `/admin/reservations/{id}/…` (status, extend, invoice, drivers, document scans) | The booking must be picked up or returned at one of their branches; otherwise 404, as for another company's booking. |
 | `GET /admin/branches` (and `/admin/locations`) | Only their branches. |
-| `GET /admin/extras` | Unchanged: the company's extras, needed to book. |
+| `GET /admin/extras`, `GET /admin/cars` (the list) | Unchanged: the company's extras and its cars as the public store lists them, needed to book. A car's own page and every car write stay closed. |
 
 Cars, deliveries, the dashboard, customers and the rest follow in later steps, each with its own
 rule. Until then the admin app hides them from scoped staff.

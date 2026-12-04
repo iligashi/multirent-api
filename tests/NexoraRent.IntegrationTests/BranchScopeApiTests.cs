@@ -43,7 +43,8 @@ public class BranchScopeApiTests(ApiFixture api)
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Put, $"/api/v1/admin/reservations/{world.Ids.Reservation}/status", member, new { status = "cancelled" })).Status);
 
             // Routes not made branch-aware refuse them, whatever their roles allow.
-            foreach (var path in new[] { "/api/v1/admin/cars", "/api/v1/admin/staff", "/api/v1/admin/dashboard" })
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "/api/v1/admin/cars", member)).Status);
+            foreach (var path in new[] { $"/api/v1/admin/cars/{world.Ids.Car}", "/api/v1/admin/staff", "/api/v1/admin/dashboard" })
             {
                 var refused = await SendAsync(HttpMethod.Get, path, member);
                 Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
