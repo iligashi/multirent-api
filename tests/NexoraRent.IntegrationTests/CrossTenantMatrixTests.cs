@@ -232,6 +232,10 @@ internal static class CrossTenantMatrix
     public static readonly IReadOnlyDictionary<string, string> Exempt = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["GET /api/health"] = "Reads no tenant data.",
+        ["POST /api/v1/admin/cars/bulk/availability"] = "Answers each id it was sent, so the other company's ids are echoed back; BulkActionsApiTests shows them not found and their rows unchanged.",
+        ["POST /api/v1/admin/reviews/bulk/approval"] = "As for the bulk car route: BulkActionsApiTests.",
+        ["POST /api/v1/admin/messages/bulk/read"] = "As for the bulk car route: BulkActionsApiTests.",
+        ["POST /api/v1/admin/reservations/bulk/status"] = "As for the bulk car route: BulkActionsApiTests.",
         ["POST /api/v1/contact"] = "Adds a message to the caller's own store; the body names no row.",
         ["POST /api/v1/auth/refresh"] = "A session is renewed only in its own tenant's store: StorefrontHostApiTests.Signing_up_in_or_renewing_a_session_follows_the_same_host_rules.",
         ["POST /api/v1/auth/logout"] = "Ends only the session in the caller's own cookie.",

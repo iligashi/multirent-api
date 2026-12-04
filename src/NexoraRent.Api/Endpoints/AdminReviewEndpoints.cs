@@ -28,6 +28,7 @@ internal static class AdminReviewEndpoints
         reviews.MapPut("/{id}/reject", (string id, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken) =>
                 SetApprovedAsync(id, approved: false, tenant, repository, cancellationToken))
             .RequirePermission(Permissions.ReviewsModerate).WithName("AdminRejectReview");
+        reviews.MapPost("/bulk/approval", SetApprovalAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminBulkReviewApproval");
         reviews.MapPut("/{id}/reply", ReplyAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminReplyToReview");
         reviews.MapDelete("/{id}", DeleteAsync).RequirePermission(Permissions.ReviewsModerate).WithName("AdminDeleteReview");
 
@@ -63,6 +64,24 @@ internal static class AdminReviewEndpoints
     {
         var review = await repository.SetApprovedAsync(tenant.Id, id, approved, cancellationToken);
         return review is null ? ErrorHandling.Error(StatusCodes.Status404NotFound, NotFound) : Results.Ok(new { review });
+    }
+
+    /// <summary>Approves or hides many reviews, each as <c>PUT /{id}/approve</c> or <c>/reject</c> would.</summary>
+    private static async Task<IResult> SetApprovalAsync(HttpContext context, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken)
+    {
+        var (body, ids, error) = await BulkActions.ReadAsync(context.Request, cancellationToken);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        if (BulkRequest.ReadFlag(body, "approved") is not { } approved)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, "approved must be true or false");
+        }
+
+        return await BulkActions.RunAsync(context, ids, new { approved }, async (id, token) =>
+            await repository.SetApprovedAsync(tenant.Id, id, approved, token) is null ? NotFound : null);
     }
 
     private static async Task<IResult> ReplyAsync(string id, HttpContext context, RequestTenant tenant, IAdminReviewRepository repository, CancellationToken cancellationToken)

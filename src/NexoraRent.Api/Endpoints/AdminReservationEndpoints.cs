@@ -29,6 +29,8 @@ internal static partial class AdminReservationEndpoints
             .WithName("AdminReservationCalendar");
         reservations.MapPost("/", CreateAsync).RequirePermission(Permissions.ReservationsManage).BranchAware().WithName("AdminCreateReservation");
         reservations.MapPut("/{id}/status", UpdateStatusAsync).RequirePermission(Permissions.ReservationsManage).ScopedToReservation("id").WithName("AdminUpdateReservationStatus");
+        // Bulk (each booking as by PUT /{id}/status): a scoped member's bookings elsewhere are "Reservation not found".
+        reservations.MapPost("/bulk/status", BulkStatusAsync).RequirePermission(Permissions.ReservationsManage).BranchAware().WithName("AdminBulkReservationStatus");
         reservations.MapPut("/{id}/extend", ExtendAsync).RequirePermission(Permissions.ReservationsManage).ScopedToReservation("id").WithName("AdminExtendReservation");
         reservations.MapGet("/{id}/invoice", InvoiceAsync).ScopedToReservation("id").WithName("AdminReservationInvoice");
 
@@ -141,6 +143,60 @@ internal static partial class AdminReservationEndpoints
         }
 
         return Results.Ok(new { reservation });
+    }
+
+    private static async Task<IResult> BulkStatusAsync(
+        HttpContext context,
+        RequestTenant tenant,
+        IAdminReservationRepository repository,
+        IBranchScopeRepository scopes,
+        INotificationSender notifications,
+        ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        var (body, ids, error) = await BulkActions.ReadAsync(context.Request, cancellationToken);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        if (AdminReservationRequest.ReadStatus(body) is not { } status)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, AdminReservationRequest.InvalidStatusMessage);
+        }
+
+        var (adminNotes, notesError) = AdminReservationRequest.ReadAdminNotes(body);
+        if (notesError is not null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, notesError);
+        }
+
+        var branchIds = context.Staff().BranchIds;
+        var logger = loggers.CreateLogger(typeof(AdminReservationEndpoints));
+        return await BulkActions.RunAsync(context, ids, new { status }, async (id, token) =>
+        {
+            if (branchIds is not null && !await scopes.ReservationInScopeAsync(tenant.Id, id, branchIds, token))
+            {
+                return "Reservation not found";
+            }
+
+            StatusChange change;
+            try
+            {
+                change = await repository.UpdateStatusAsync(tenant.Id, id, status, adminNotes, token);
+            }
+            catch (ReservationException exception)
+            {
+                return exception.Message;
+            }
+
+            if (!string.IsNullOrEmpty(change.Reservation.CustomerPhone))
+            {
+                await NotifyAsync(notifications, logger, tenant.Id, change.Reservation, status, token);
+            }
+
+            return null;
+        });
     }
 
     /// <summary>Logs the WhatsApp message for the change. As in Express, a failure here does not fail the change.</summary>

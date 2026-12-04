@@ -344,6 +344,9 @@ public interface IAdminCarRepository
 
     Task<CarAvailability?> ToggleAsync(string tenantId, string id, CancellationToken cancellationToken);
 
+    /// <summary>Sets <c>is_available</c>. False when there is no such car.</summary>
+    Task<bool> SetAvailableAsync(string tenantId, string id, bool available, CancellationToken cancellationToken);
+
     /// <summary>Adds the image last in the gallery. Null when there is no such car.</summary>
     Task<AdminCarImage?> AddImageAsync(string tenantId, string carId, NewCarImage image, CancellationToken cancellationToken);
 
