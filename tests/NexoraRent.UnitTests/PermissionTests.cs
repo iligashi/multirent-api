@@ -29,6 +29,15 @@ public class PermissionTests
     }
 
     [Fact]
+    public void Only_owners_and_administrators_see_billing()
+    {
+        Assert.Equal(
+            [TenantRoles.Administrator, TenantRoles.Owner],
+            RolePermissions.Roles.Where(role => RolePermissions.For([role]).Contains(Permissions.BillingView)).Order(StringComparer.Ordinal));
+        Assert.False(Permissions.BillingView.EndsWith(".read", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Legacy_staff_keep_exactly_what_the_staff_role_could_do()
     {
         var staff = RolePermissions.For([TenantRoles.LegacyOperationsStaff]);

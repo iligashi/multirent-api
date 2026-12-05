@@ -70,6 +70,13 @@ public static class Permissions
     /// </summary>
     public const string BillingManage = "billing.manage";
 
+    /// <summary>
+    /// See the company's MultiRent plan, next charge and invoices with their PDFs, never the card
+    /// (ADR 24). Owners and administrators. Not a <c>.read</c> permission, so roles that read the
+    /// whole admin area, and read-only support sessions, do not get it.
+    /// </summary>
+    public const string BillingView = "billing.view";
+
     /// <summary>Every permission, for checks that the role table only names real ones.</summary>
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -78,7 +85,7 @@ public static class Permissions
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
         ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, StaffOwnersManage, StaffBranchManage, SupportSessionsView,
-        CustomerDocumentsRead, CustomerDocumentsManage, BillingManage,
+        CustomerDocumentsRead, CustomerDocumentsManage, BillingManage, BillingView,
     };
 }
 

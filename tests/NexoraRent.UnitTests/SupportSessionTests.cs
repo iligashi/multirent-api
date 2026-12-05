@@ -50,9 +50,11 @@ public class SupportSessionTests
         Assert.DoesNotContain(Permissions.SupportSessionsView, write);
         Assert.DoesNotContain(Permissions.BillingManage, write);
         Assert.DoesNotContain(Permissions.StaffBranchManage, write);
+        Assert.DoesNotContain(Permissions.BillingView, write);
+        Assert.DoesNotContain(Permissions.BillingView, SupportSessions.PermissionsFor(SupportSessions.Read));
         Assert.Contains(Permissions.FleetManage, write);
         Assert.Contains(Permissions.ReservationsManage, write);
-        Assert.Equal(Permissions.All.Count - 5, write.Count);
+        Assert.Equal(Permissions.All.Count - 6, write.Count);
     }
 
     [Fact]
