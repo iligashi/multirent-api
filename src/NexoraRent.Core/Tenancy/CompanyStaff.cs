@@ -36,7 +36,7 @@ public sealed record BranchTeam(string? MembershipId, IReadOnlyList<string> Bran
 {
     /// <summary>Permissions a branch manager never hands on: running staff, billing and the support-session log.</summary>
     public static IReadOnlyList<string> Reserved { get; } =
-        [Permissions.StaffManage, Permissions.StaffOwnersManage, Permissions.StaffBranchManage, Permissions.BillingManage, Permissions.SupportSessionsView];
+        [Permissions.StaffManage, Permissions.StaffOwnersManage, Permissions.StaffBranchManage, Permissions.BillingManage, Permissions.BillingView, Permissions.SupportSessionsView];
 
     /// <summary>The team of someone with <paramref name="permissions"/> working in <paramref name="branchIds"/>.</summary>
     public static BranchTeam For(string? membershipId, IReadOnlySet<string> permissions, IReadOnlyList<string> branchIds)
