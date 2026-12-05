@@ -13,7 +13,7 @@ folder holds the decisions we take from it and where the work stands.
 | 1 | Tenancy foundation: tenants, brands, domains, memberships, tenant context, composite keys, backfill | **in progress**: expand + backfill (`007_tenancy_expand.sql`, `TenancyBackfill`, #22); staff tenant context and permissions (#23); tenant-scoped repositories (#24); enforce: NOT NULL, composite foreign keys, per-tenant unique keys (`008_tenancy_enforce.sql`, #25); storefront host resolution (`X-Nexora-Host` + edge key, #26); customer accounts expand + backfill (`009_customer_accounts_expand.sql`, #27); customer accounts cutover: typed tokens, staff login at `/auth/staff/login` (`010_customer_accounts_cutover.sql`, #28); contract, code: roles from memberships, every company open (#29), legacy takeover removed (#30); contract, migration: `users.role` and customer `user_id` dropped (`011_customer_accounts_contract.sql`); cross-tenant test matrix (#32); platform administration: companies, audit, support sessions, staff MFA, audit viewer, platform staff roles; security review (December 2026): blog post HTML sanitized, platform staff can no longer be invited as a company's owner |
 | 2 | Core rental domain on tenant rules (fleet, branches, reservations, pricing, customers) | in progress: per-brand prices, rental drivers, booking concurrency, branches, document scans, and car and brand branches done (see below) |
 | 3 | Staff operations and RBAC (invitations, branch scopes, sensitive actions) | in progress: company staff, branch scopes and recent sign-in done (see below) |
-| 4 | Finance and platform billing | |
+| 4 | Finance and platform billing | in progress: subscription billing on a demo provider (see below) |
 | 5 | Tenant onboarding, branding, custom domains | |
 | 6 | Enterprise readiness | |
 
@@ -157,6 +157,18 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    changes and large refunds use the same check when built; a second approver comes with the first
    of them. `RecentSignInApiTests` cover it.
 
+### Phase 4: finance and platform billing
+
+1. **Subscription billing:** on a demo provider ([ADR 21](../adr/0021-subscription-billing.md)).
+   A company pays a base fee plus a fee per active branch each month, after a 14-day trial. The
+   owner (`billing.manage`, owners only) saves a card, cancels and resumes (`/admin/billing`); a
+   background cycle charges renewals. Past due: 14 days of warning, then the storefront stops
+   taking bookings; from 30 days after that a platform admin may suspend. Companies that existed
+   before are complimentary; `platform_billing` switches that with a reason. Billing runs on a
+   demo provider that approves or declines test cards and moves no money (`Billing__Provider=demo`,
+   the default in Development; off elsewhere unless set). Still to do: the Paddle adapter, invoice
+   PDFs and failed-payment emails. `BillingApiTests` and `BillingRulesTests` cover it.
+
 ## Decisions
 
 | ADR | Decision | Blueprint | Status |
@@ -181,8 +193,9 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [18](../adr/0018-staff-branch-scopes.md) | Staff can be limited to some branches; routes are closed to them unless branch-aware | ADR-0017 | accepted |
 | [19](../adr/0019-recent-sign-in-for-sensitive-actions.md) | Owner changes need a sign-in in the last 5 minutes; re-authentication renews it | ADR-0006 | accepted |
 | [20](../adr/0020-bulk-actions.md) | Bulk actions: one change for up to 100 bookings, cars, reviews or messages, each answered on its own | — | accepted |
+| [21](../adr/0021-subscription-billing.md) | Subscription billing: base fee + fee per active branch, 14-day trial, grace then paused bookings; demo provider until Paddle | §19 Q7, Q8 | accepted |
 
-Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4),
+Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4: [ADR 21](../adr/0021-subscription-billing.md)),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
 support access (0011, Phase 1: [ADR 9](../adr/0009-platform-administration-and-support-access.md)), export and retention (0013, Phase 3), enterprise isolation
 (0014, Phase 6).
@@ -204,6 +217,14 @@ document defaults on 2 December 2026):
   (confirms ADR 4).
 - **Market:** Kosovo only for now: currency EUR, time zone `Europe/Belgrade`, storefront
   languages Albanian and English. Other countries and currencies are out of scope until asked.
+- **MultiRent pricing (Q7, December 2026):** a monthly base fee plus a fee per active branch,
+  after a 14-day trial; card payments (ADR 21).
+- **Overdue companies (Q8, December 2026):** 14 days of grace with a warning, then the storefront
+  takes no new bookings while staff keep working and confirmed rentals run; a platform admin may
+  suspend 30 days after that (ADR 21).
+- **Payment provider (Q6, in part):** Stripe does not serve Kosovo companies; Paddle is the
+  intended live provider. Until its account exists, billing runs on a demo provider (ADR 21). Who
+  owns merchant accounts for a company's own customer payments is still open.
 
 ### Rental documents and driver checks: defaults for Kosovo
 
@@ -227,9 +248,7 @@ Still open; asked before the phase that needs them (blueprint §19):
 
 | Question | Needed by |
 |---|---|
-| Payment providers and who owns merchant accounts (Q6) | Phase 4 |
-| MultiRent pricing: subscription, usage, transaction fee (Q7) | Phase 4 |
-| What happens to confirmed rentals when a tenant is overdue or suspended (Q8) | Phase 4 |
+| Who owns merchant accounts for a company's customer payments (Q6, rest) | Phase 4 |
 | Tenant data export and its approval (Q9) | Phase 3 |
 | RPO/RTO, support hours, uptime commitment (Q12) | Phase 6 |
 | Which customers need a dedicated database (Q13) | Phase 6 |

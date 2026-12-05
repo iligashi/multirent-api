@@ -4,6 +4,7 @@ using MySqlConnector;
 using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 using NexoraRent.Core.Users;
+using NexoraRent.Infrastructure.Billing;
 using NexoraRent.Infrastructure.Data;
 
 namespace NexoraRent.Infrastructure.Platform;
@@ -105,6 +106,8 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
             return new CompanyCreate(CompanyCreateStatus.SlugTaken);
         }
 
+        // Its 14-day trial of MultiRent (ADR 21).
+        await BillingRepository.StartTrialAsync(connection, transaction, tenantId, cancellationToken);
         await InviteAsync(connection, transaction, actor, tenantId, company.OwnerEmail, invitationTokenHash, cancellationToken);
         await AuditAsync(connection, transaction, actor, "tenant.create", tenantId, reason: null,
             new { slug = company.Slug, name = company.Name, host, owner_email = company.OwnerEmail, status = TenantStatuses.Trial }, cancellationToken);

@@ -123,6 +123,10 @@ public sealed class ApiFixture : IAsyncLifetime
             var tenantId = (await TenancyBackfill.RunAsync(connection, TestContext.Current.CancellationToken)).TenantId!;
             TestData.TenantId = tenantId;
             await RunScriptAsync(connection, "002_seed.sql", tenantId);
+
+            // The price list of migration 022, emptied with the rest; billing needs it (ADR 21).
+            await connection.ExecuteAsync(
+                "INSERT INTO billing_plans (id, code, name, currency, base_price_cents, branch_price_cents) VALUES (UUID(), 'standard', 'Standard', 'EUR', 4900, 1900)");
         }
 
         var connectionString = _connectionString;
@@ -143,6 +147,7 @@ public sealed class ApiFixture : IAsyncLifetime
             builder.UseSetting("RateLimits:UploadsPerWindow", "100000");
             builder.UseSetting("UPLOADS_DIR", UploadsDirectory);
             builder.UseSetting("DOCUMENT_STORAGE_DIR", DocumentsDirectory);
+            builder.UseSetting("Billing:Provider", "demo");
         });
     }
 

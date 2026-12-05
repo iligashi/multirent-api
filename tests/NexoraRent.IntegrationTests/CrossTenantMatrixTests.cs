@@ -276,6 +276,13 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/platform/staff"] = "Platform route: grants a platform role, which opens no tenant route (ADR 9). PlatformStaffApiTests.",
         ["POST /api/v1/platform/staff/{userId}/revoke"] = "Platform route: revokes a platform role and ends the support sessions it allowed. PlatformStaffApiTests.",
         ["POST /api/v1/auth/staff/invitations/accept"] = "Joins the tenant of the invitation whose token is in the body; the token is the proof. PlatformCompanyApiTests.",
+        ["GET /api/v1/admin/billing/standing"] = "The caller's own company's billing standing; names no row (ADR 21).",
+        ["GET /api/v1/admin/billing"] = "The caller's own company's subscription and invoices; names no row (ADR 21). BillingApiTests.",
+        ["PUT /api/v1/admin/billing/card"] = "Changes only the caller's own company's subscription; the body names no row (ADR 21). BillingApiTests.",
+        ["POST /api/v1/admin/billing/cancel"] = "Changes only the caller's own company's subscription; names no row (ADR 21). BillingApiTests.",
+        ["POST /api/v1/admin/billing/resume"] = "Changes only the caller's own company's subscription; names no row (ADR 21). BillingApiTests.",
+        ["GET /api/v1/platform/companies/{id}/billing"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9, 21). Who may call it: BillingApiTests.",
+        ["PUT /api/v1/platform/companies/{id}/billing/complimentary"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9, 21). Who may call it: BillingApiTests.",
     };
 
     public static readonly IReadOnlyList<Probe> Probes =
