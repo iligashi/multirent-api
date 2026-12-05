@@ -111,8 +111,9 @@ public class BranchTeamApiTests(ApiFixture api)
                 new { email, role_key = TenantRoles.ReservationAgent, branch_ids = new[] { world.Ids.Location.ToUpperInvariant() } });
             Assert.Equal(HttpStatusCode.Created, invited.Status);
             Assert.Equal(new[] { world.Ids.Location }, Strings(invited.Body.GetProperty("invitation").GetProperty("branch_ids")));
-            var listed = Assert.Single((await OkAsync(await SendAsync(HttpMethod.Get, Team, manager))).GetProperty("invitations").EnumerateArray());
-            Assert.Equal(email, listed.GetProperty("email").GetString());
+            // Theirs, beside the test company's own invitation to the same branch.
+            Assert.Contains(email, (await OkAsync(await SendAsync(HttpMethod.Get, Team, manager))).GetProperty("invitations")
+                .EnumerateArray().Select(invitation => invitation.GetProperty("email").GetString()));
 
             // The owner's list shows it with its branches too.
             var all = (await OkAsync(await SendAsync(HttpMethod.Get, "/api/v1/admin/staff", owner))).GetProperty("invitations").EnumerateArray()
