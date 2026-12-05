@@ -1,6 +1,7 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
 using NexoraRent.Core.Billing;
+using NexoraRent.Core.Documents;
 using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 
@@ -21,6 +22,7 @@ internal static class BillingEndpoints
     private const string Declined = "The card was declined; the company stays past due";
     private const string NoPriceList = "Billing has no price list";
     private const string CompanyNotFound = "Company not found";
+    private const string InvoiceNotFound = "Invoice not found";
 
     public static RouteGroupBuilder MapBillingEndpoints(this RouteGroupBuilder api)
     {
@@ -31,16 +33,43 @@ internal static class BillingEndpoints
         billing.MapPut("/card", SaveCardAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminSaveBillingCard");
         billing.MapPost("/cancel", CancelAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminCancelBilling");
         billing.MapPost("/resume", ResumeAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminResumeBilling");
+        billing.MapGet("/invoices/{invoiceId}/pdf", InvoicePdfAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminBillingInvoicePdf");
 
         var platform = api.MapGroup("/platform/companies").WithTags("Platform").RequirePlatform();
         platform.MapGet("/{id}/billing", PlatformGetAsync)
             .RequirePlatformPermission(PlatformPermissions.TenantsRead)
             .WithName("PlatformGetCompanyBilling");
+        platform.MapGet("/{id}/billing/invoices/{invoiceId}/pdf", PlatformInvoicePdfAsync)
+            .RequirePlatformPermission(PlatformPermissions.TenantsRead)
+            .WithName("PlatformCompanyBillingInvoicePdf");
         platform.MapPut("/{id}/billing/complimentary", SetComplimentaryAsync)
             .RequirePlatformPermission(PlatformPermissions.BillingManage)
             .WithName("PlatformSetCompanyComplimentary");
 
         return api;
+    }
+
+    private static Task<IResult> InvoicePdfAsync(
+        string invoiceId, HttpContext context, RequestTenant tenant, IBillingRepository repository, BillingSettings settings, CancellationToken cancellationToken) =>
+        PdfAsync(context, tenant.Id, invoiceId, repository, settings, cancellationToken);
+
+    private static Task<IResult> PlatformInvoicePdfAsync(
+        string id, string invoiceId, HttpContext context, IBillingRepository repository, BillingSettings settings, CancellationToken cancellationToken) =>
+        PdfAsync(context, id, invoiceId, repository, settings, cancellationToken);
+
+    /// <summary>The invoice as a PDF (ADR 22); 404 when the company has no such invoice, as for another company's.</summary>
+    private static async Task<IResult> PdfAsync(
+        HttpContext context, string tenantId, string invoiceId, IBillingRepository repository, BillingSettings settings, CancellationToken cancellationToken)
+    {
+        if (await repository.InvoiceDocumentAsync(tenantId, invoiceId, cancellationToken) is not { } document)
+        {
+            return ErrorHandling.Error(StatusCodes.Status404NotFound, InvoiceNotFound);
+        }
+
+        // Billing documents are not kept by browsers or proxies.
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.ContentDisposition = $"inline; filename={BillingInvoicePdf.FileName(document.Invoice.Number)}";
+        return Results.Bytes(BillingInvoicePdf.Render(document, settings.Seller), "application/pdf");
     }
 
     private static async Task<IResult> StandingAsync(

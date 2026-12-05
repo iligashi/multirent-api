@@ -61,8 +61,15 @@ public interface IBillingRepository
     /// <summary>Companies whose trial or period has ended, oldest first.</summary>
     Task<IReadOnlyList<string>> DueAsync(DateTime now, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Moves one company's subscription on if something is due, under a row lock; returns what was done.</summary>
-    Task<CycleStep> RunCycleAsync(string tenantId, IBillingProvider provider, DateTime now, CancellationToken cancellationToken);
+    /// <summary>
+    /// Moves one company's subscription on if something is due, under a row lock; returns what was
+    /// done. With <paramref name="mail"/>, a failed renewal or a trial ended without a card queues an
+    /// email to each owner in the same transaction (ADR 22).
+    /// </summary>
+    Task<CycleStep> RunCycleAsync(string tenantId, IBillingProvider provider, DateTime now, BillingMail? mail, CancellationToken cancellationToken);
+
+    /// <summary>One invoice of the company with what its PDF prints; null when the company has no such invoice.</summary>
+    Task<BillingInvoiceDocument?> InvoiceDocumentAsync(string tenantId, string invoiceId, CancellationToken cancellationToken);
 
     /// <summary>The platform turns complimentary on or off, with a written reason, audited (ADR 9).</summary>
     Task<BillingChangeStatus> SetComplimentaryAsync(PlatformActor actor, string tenantId, bool complimentary, string reason, DateTime now, CancellationToken cancellationToken);

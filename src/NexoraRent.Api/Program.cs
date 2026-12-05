@@ -36,6 +36,8 @@ builder.Services.AddHostedService<DriverDocumentRetention>();
 builder.Services.AddHostedService<BookingHoldExpiry>();
 builder.Services.AddSingleton(BillingSettings.Load(builder.Configuration, builder.Environment));
 builder.Services.AddHostedService<BillingCycle>();
+builder.Services.AddSingleton(EmailSettings.Load(builder.Configuration, builder.Environment));
+builder.Services.AddHostedService<EmailDispatcher>();
 builder.Services.AddScoped<ImageUploader>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>

@@ -166,8 +166,14 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    taking bookings; from 30 days after that a platform admin may suspend. Companies that existed
    before are complimentary; `platform_billing` switches that with a reason. Billing runs on a
    demo provider that approves or declines test cards and moves no money (`Billing__Provider=demo`,
-   the default in Development; off elsewhere unless set). Still to do: the Paddle adapter, invoice
-   PDFs and failed-payment emails. `BillingApiTests` and `BillingRulesTests` cover it.
+   the default in Development; off elsewhere unless set). Still to do: the Paddle adapter.
+   `BillingApiTests` and `BillingRulesTests` cover it.
+2. **Invoice PDFs and failed-charge email** ([ADR 22](../adr/0022-billing-documents-and-email.md)).
+   Owners and the platform download each charge as a PDF. The renewal cycle emails the owners
+   when a renewal fails or a trial ends without a card, through an email outbox written in the
+   same transaction and sent by a background sender with retries (`Email__Transport`: `smtp`,
+   `pickup` in Development, `none` elsewhere by default). `BillingDocumentsTests` and
+   `BillingApiTests` cover it.
 
 ## Decisions
 
@@ -194,6 +200,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [19](../adr/0019-recent-sign-in-for-sensitive-actions.md) | Owner changes need a sign-in in the last 5 minutes; re-authentication renews it | ADR-0006 | accepted |
 | [20](../adr/0020-bulk-actions.md) | Bulk actions: one change for up to 100 bookings, cars, reviews or messages, each answered on its own | — | accepted |
 | [21](../adr/0021-subscription-billing.md) | Subscription billing: base fee + fee per active branch, 14-day trial, grace then paused bookings; demo provider until Paddle | §19 Q7, Q8 | accepted |
+| [22](../adr/0022-billing-documents-and-email.md) | Invoice PDFs; an email outbox (same transaction, background sender, retries) and failed-charge emails to owners | Phase 4 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4: [ADR 21](../adr/0021-subscription-billing.md)),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and
