@@ -8,6 +8,8 @@ namespace NexoraRent.Api.Endpoints;
 /// <summary>
 /// A company's own staff (ADR 17): who works there, inviting colleagues, their roles and their
 /// access. <c>staff.manage</c> for all of it; owners are managed only with <c>staff.owners.manage</c>.
+/// Under <c>/admin/team</c> a branch manager does the same for their own team (ADR 23): members
+/// limited to their branches, with roles that give nothing they lack.
 /// </summary>
 internal static class AdminStaffEndpoints
 {
@@ -21,6 +23,9 @@ internal static class AdminStaffEndpoints
     private const string OwnerUnscoped = "An owner always works across the whole company";
     private const string BranchNotFound = "branch_ids must be branches of this company";
     private const string RecentSignInRequired = "Confirm your password to change an owner";
+    private const string BranchesRequired = "branch_ids must name one or more of your branches";
+    private const string InvitedElsewhere = "This email already has an invitation you cannot replace";
+    private const string NoTeam = "You no longer manage a branch team";
 
     public static RouteGroupBuilder MapAdminStaffEndpoints(this RouteGroupBuilder api)
     {
@@ -33,7 +38,40 @@ internal static class AdminStaffEndpoints
         staff.MapPut("/{membershipId}/status", SetStatusAsync).WithName("AdminSetStaffStatus");
         staff.MapPut("/{membershipId}/branches", SetBranchesAsync).WithName("AdminSetStaffBranches");
 
+        // Branch-aware: the repository limits every read and change to the manager's own branches.
+        var team = api.MapGroup("/admin/team").WithTags("Admin: branch team").RequireStaff(Permissions.StaffBranchManage).BranchAware();
+
+        team.MapGet("/", ListTeamAsync).WithName("AdminListTeam");
+        team.MapPost("/invitations", (HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken) =>
+            InviteAsync(context, tenant, repository, cancellationToken, branchTeam: true)).WithName("AdminInviteTeam");
+        team.MapDelete("/invitations/{invitationId}", (string invitationId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken) =>
+            RevokeAsync(invitationId, context, tenant, repository, cancellationToken, branchTeam: true)).WithName("AdminRevokeTeamInvitation");
+        team.MapPut("/{membershipId}/roles", (string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken) =>
+            SetRolesAsync(membershipId, context, tenant, repository, cancellationToken, branchTeam: true)).WithName("AdminSetTeamRoles");
+        team.MapPut("/{membershipId}/status", (string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken) =>
+            SetStatusAsync(membershipId, context, tenant, repository, cancellationToken, branchTeam: true)).WithName("AdminSetTeamStatus");
+        team.MapPut("/{membershipId}/branches", (string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken) =>
+            SetBranchesAsync(membershipId, context, tenant, repository, cancellationToken, branchTeam: true)).WithName("AdminSetTeamBranches");
+
         return api;
+    }
+
+    private static async Task<IResult> ListTeamAsync(HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+    {
+        if (await repository.ListTeamAsync(tenant.Id, Actor(context, branchTeam: true), cancellationToken) is not { } result)
+        {
+            return Refused(StaffChangeStatus.NoTeam);
+        }
+
+        var me = context.Staff().MembershipId;
+        return Results.Ok(new
+        {
+            members = result.List.Members.Select(member => Member(member, me)),
+            invitations = result.List.Invitations,
+            assignable_roles = result.Team.GrantableRoles,
+            branch_ids = result.Team.BranchIds,
+            manages_owners = false,
+        });
     }
 
     private static async Task<IResult> ListAsync(HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
@@ -49,7 +87,8 @@ internal static class AdminStaffEndpoints
         });
     }
 
-    private static async Task<IResult> InviteAsync(HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> InviteAsync(
+        HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken, bool branchTeam = false)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -63,9 +102,15 @@ internal static class AdminStaffEndpoints
             return ErrorHandling.ValidationFailed(issues);
         }
 
+        var (branchIds, branchError) = CompanyStaffRequest.ReadInviteBranches(body);
+        if (branchIds is null)
+        {
+            return ErrorHandling.Error(StatusCodes.Status400BadRequest, branchError!);
+        }
+
         var token = OwnerInvitationTokens.Create();
         var result = await repository.InviteAsync(
-            tenant.Id, Actor(context), context.CurrentUser()!.Id, email, roleKey, OwnerInvitationTokens.Hash(token), cancellationToken);
+            tenant.Id, Actor(context, branchTeam), context.CurrentUser()!.Id, email, roleKey, branchIds, OwnerInvitationTokens.Hash(token), cancellationToken);
         return result.Status switch
         {
             // The token is in this response only; the database keeps its hash (as for owner invitations, ADR 9).
@@ -75,14 +120,16 @@ internal static class AdminStaffEndpoints
     }
 
     private static async Task<IResult> RevokeAsync(
-        string invitationId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+        string invitationId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken,
+        bool branchTeam = false)
     {
-        var status = await repository.RevokeInvitationAsync(tenant.Id, Actor(context), invitationId, cancellationToken);
+        var status = await repository.RevokeInvitationAsync(tenant.Id, Actor(context, branchTeam), invitationId, cancellationToken);
         return status == StaffChangeStatus.Changed ? Results.NoContent() : Refused(status, InvitationNotFound);
     }
 
     private static async Task<IResult> SetRolesAsync(
-        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken,
+        bool branchTeam = false)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -96,11 +143,12 @@ internal static class AdminStaffEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return Changed(context, await repository.SetRolesAsync(tenant.Id, Actor(context), membershipId, roleKeys, cancellationToken));
+        return Changed(context, await repository.SetRolesAsync(tenant.Id, Actor(context, branchTeam), membershipId, roleKeys, cancellationToken));
     }
 
     private static async Task<IResult> SetStatusAsync(
-        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken,
+        bool branchTeam = false)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -114,11 +162,12 @@ internal static class AdminStaffEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return Changed(context, await repository.SetStatusAsync(tenant.Id, Actor(context), membershipId, status, cancellationToken));
+        return Changed(context, await repository.SetStatusAsync(tenant.Id, Actor(context, branchTeam), membershipId, status, cancellationToken));
     }
 
     private static async Task<IResult> SetBranchesAsync(
-        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken)
+        string membershipId, HttpContext context, RequestTenant tenant, ICompanyStaffRepository repository, CancellationToken cancellationToken,
+        bool branchTeam = false)
     {
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
@@ -132,13 +181,13 @@ internal static class AdminStaffEndpoints
             return ErrorHandling.Error(StatusCodes.Status400BadRequest, error!);
         }
 
-        return Changed(context, await repository.SetBranchesAsync(tenant.Id, Actor(context), membershipId, branchIds, cancellationToken));
+        return Changed(context, await repository.SetBranchesAsync(tenant.Id, Actor(context, branchTeam), membershipId, branchIds, cancellationToken));
     }
 
-    private static StaffActor Actor(HttpContext context)
+    private static StaffActor Actor(HttpContext context, bool branchTeam = false)
     {
         var staff = context.Staff();
-        return new StaffActor(staff.MembershipId, staff.Has(Permissions.StaffOwnersManage), context.SignedInRecently());
+        return new StaffActor(staff.MembershipId, staff.Has(Permissions.StaffOwnersManage), context.SignedInRecently(), branchTeam);
     }
 
     private static IResult Changed(HttpContext context, StaffChange result) =>
@@ -157,6 +206,9 @@ internal static class AdminStaffEndpoints
         StaffChangeStatus.OwnerUnscoped => ErrorHandling.Error(StatusCodes.Status409Conflict, OwnerUnscoped),
         StaffChangeStatus.BranchNotFound => ErrorHandling.Error(StatusCodes.Status400BadRequest, BranchNotFound),
         // The admin app asks for the password (POST /auth/staff/reauthenticate) and sends the change again (ADR 19).
+        StaffChangeStatus.BranchesRequired => ErrorHandling.Error(StatusCodes.Status400BadRequest, BranchesRequired),
+        StaffChangeStatus.InvitedElsewhere => ErrorHandling.Error(StatusCodes.Status409Conflict, InvitedElsewhere),
+        StaffChangeStatus.NoTeam => ErrorHandling.Error(StatusCodes.Status403Forbidden, NoTeam),
         StaffChangeStatus.RecentSignInRequired => ErrorHandling.Error(StatusCodes.Status403Forbidden, RecentSignInRequired, "recent_sign_in_required"),
         _ => throw new InvalidOperationException($"Unknown staff change status {status}"),
     };

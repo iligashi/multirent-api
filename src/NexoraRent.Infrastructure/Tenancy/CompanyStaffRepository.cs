@@ -28,6 +28,13 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
 
     public async Task<CompanyStaffList> ListAsync(string tenantId, CancellationToken cancellationToken)
     {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        return await ReadListAsync(connection, null, tenantId, cancellationToken);
+    }
+
+    private static async Task<CompanyStaffList> ReadListAsync(
+        MySqlConnection connection, MySqlTransaction? transaction, string tenantId, CancellationToken cancellationToken)
+    {
         var sql = $"""
             {MemberColumns}
             WHERE m.tenant_id = @tenantId AND m.status IN ('active', 'suspended')
@@ -36,28 +43,79 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             WHERE tenant_id = @tenantId AND {OpenInvitation}
             ORDER BY created_at DESC, id;
             SELECT membership_id, branch_id FROM membership_branch_scopes WHERE tenant_id = @tenantId ORDER BY membership_id, branch_id;
+            SELECT invitation_id, branch_id FROM invitation_branch_scopes WHERE tenant_id = @tenantId ORDER BY invitation_id, branch_id;
             """;
 
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, transaction, cancellationToken: cancellationToken));
         var rows = await results.ReadAsync<MemberRow>();
         var invitationRows = await results.ReadAsync<InvitationRow>();
         var members = Members(rows, Scopes(await results.ReadAsync<ScopeRow>()));
-        var invitations = invitationRows.Select(row => row.ToInvitation()).ToList();
+        var invitationScopes = (await results.ReadAsync<InvitationScopeRow>()).ToLookup(row => row.InvitationId, row => row.BranchId, StringComparer.OrdinalIgnoreCase);
+        var invitations = invitationRows.Select(row => row.ToInvitation([.. invitationScopes[row.Id]])).ToList();
         return new CompanyStaffList(members, invitations);
     }
 
-    public async Task<StaffInvite> InviteAsync(
-        string tenantId, StaffActor actor, string invitedByUserId, string email, string roleKey, string tokenHash, CancellationToken cancellationToken)
+    public async Task<(CompanyStaffList List, BranchTeam Team)?> ListTeamAsync(string tenantId, StaffActor actor, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(actor);
+        await using var connection = await connections.OpenAsync(cancellationToken);
+
+        // One snapshot for both reads: the team and the staff it filters are as of the same moment,
+        // so a role or branch change in between cannot show someone who just left the team.
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        if (await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken) is not { } team)
+        {
+            return null;
+        }
+
+        var list = await ReadListAsync(connection, transaction, tenantId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (new CompanyStaffList([.. list.Members.Where(team.Includes)], [.. list.Invitations.Where(team.Includes)]), team);
+    }
+
+    public async Task<StaffInvite> InviteAsync(
+        string tenantId, StaffActor actor, string invitedByUserId, string email, string roleKey, IReadOnlyList<string> branchIds, string tokenHash,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(branchIds);
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         // Also keeps two invitations to one email from both staying open.
         actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
-        if (CompanyStaffRules.CheckInvitation(actor, roleKey) is not StaffChangeStatus.Changed and var refused)
+        BranchTeam? team = null;
+        if (actor.BranchTeam)
+        {
+            // A branch manager invites into their own branches, with a role they may give (ADR 23).
+            team = await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken);
+            if (team is null)
+            {
+                return new StaffInvite(StaffChangeStatus.NoTeam);
+            }
+
+            if (!team.MayGive([roleKey]))
+            {
+                return new StaffInvite(StaffChangeStatus.RoleNotAllowed);
+            }
+
+            if (!team.Covers(branchIds))
+            {
+                return new StaffInvite(StaffChangeStatus.BranchesRequired);
+            }
+        }
+        else if (CompanyStaffRules.CheckInvitation(actor, roleKey) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffInvite(refused);
+        }
+        else if (branchIds.Count > 0 && roleKey == TenantRoles.Owner)
+        {
+            return new StaffInvite(StaffChangeStatus.OwnerUnscoped);
+        }
+
+        var stored = await StoredBranchesAsync(connection, transaction, tenantId, branchIds, cancellationToken);
+        if (stored is null)
+        {
+            return new StaffInvite(StaffChangeStatus.BranchNotFound);
         }
 
         var facts = await connection.QuerySingleAsync<InviteFacts>(new CommandDefinition($"""
@@ -80,9 +138,19 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         }
 
         // Replacing an owner's invitation would take it back, which only owners may do, recently signed in.
-        if (CompanyStaffRules.CheckOwner(actor, facts.OwnerInvited != 0) is not StaffChangeStatus.Changed and var ownerRefused)
+        if (team is null && CompanyStaffRules.CheckOwner(actor, facts.OwnerInvited != 0) is not StaffChangeStatus.Changed and var ownerRefused)
         {
             return new StaffInvite(ownerRefused);
+        }
+
+        // A branch manager replaces only invitations of their own team, never one an owner or administrator sent.
+        if (team is not null)
+        {
+            var open = await OpenInvitationsAsync(connection, transaction, tenantId, email, cancellationToken);
+            if (!open.All(team.Includes))
+            {
+                return new StaffInvite(StaffChangeStatus.InvitedElsewhere);
+            }
         }
 
         var id = Guid.NewGuid().ToString();
@@ -94,12 +162,16 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             new { id, tenantId, email, roleKey, tokenHash, invitedByUserId, hours = InvitationHours },
             transaction, cancellationToken: cancellationToken));
 
+        await connection.ExecuteAsync(new CommandDefinition(
+            "INSERT INTO invitation_branch_scopes (tenant_id, invitation_id, branch_id) VALUES (@tenantId, @id, @branchId)",
+            stored.Select(branchId => new { tenantId, id, branchId }), transaction, cancellationToken: cancellationToken));
+
         var invitation = await connection.QuerySingleAsync<InvitationRow>(new CommandDefinition(
             "SELECT id, email, role_key, expires_at FROM tenant_invitations WHERE tenant_id = @tenantId AND id = @id",
             new { tenantId, id }, transaction, cancellationToken: cancellationToken));
 
         await transaction.CommitAsync(cancellationToken);
-        return new StaffInvite(StaffChangeStatus.Changed, invitation.ToInvitation());
+        return new StaffInvite(StaffChangeStatus.Changed, invitation.ToInvitation(stored));
     }
 
     public async Task<StaffChangeStatus> RevokeInvitationAsync(string tenantId, StaffActor actor, string invitationId, CancellationToken cancellationToken)
@@ -108,15 +180,30 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         actor = await LockCompanyAsync(connection, transaction, tenantId, actor, cancellationToken);
 
-        var roleKey = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            $"SELECT role_key FROM tenant_invitations WHERE tenant_id = @tenantId AND id = @invitationId AND {OpenInvitation} FOR UPDATE",
+        var row = await connection.QuerySingleOrDefaultAsync<InvitationRow>(new CommandDefinition(
+            $"SELECT id, email, role_key, expires_at FROM tenant_invitations WHERE tenant_id = @tenantId AND id = @invitationId AND {OpenInvitation} FOR UPDATE",
             new { tenantId, invitationId }, transaction, cancellationToken: cancellationToken));
-        if (roleKey is null)
+        if (row is null)
         {
             return StaffChangeStatus.NotFound;
         }
 
-        if (CompanyStaffRules.CheckInvitation(actor, roleKey) is not StaffChangeStatus.Changed and var refused)
+        if (actor.BranchTeam)
+        {
+            // Another team's invitation, or one to the whole company, is not found for a branch manager.
+            var team = await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken);
+            if (team is null)
+            {
+                return StaffChangeStatus.NoTeam;
+            }
+
+            var invitation = row.ToInvitation(await InvitationBranchesAsync(connection, transaction, tenantId, row.Id, cancellationToken));
+            if (!team.Includes(invitation))
+            {
+                return StaffChangeStatus.NotFound;
+            }
+        }
+        else if (CompanyStaffRules.CheckInvitation(actor, row.RoleKey) is not StaffChangeStatus.Changed and var refused)
         {
             return refused;
         }
@@ -144,7 +231,19 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
 
         // The id as stored, not as sent: the self check must see the same row MySQL matched.
         membershipId = current.MembershipId;
-        if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, roleKeys) is not StaffChangeStatus.Changed and var refused)
+        if (actor.BranchTeam)
+        {
+            if (await CheckTeamAsync(connection, transaction, tenantId, actor, current, cancellationToken) is not { } team)
+            {
+                return new StaffChange(await TeamRefusalAsync(connection, transaction, tenantId, actor, current, cancellationToken));
+            }
+
+            if (!team.MayGive(roleKeys))
+            {
+                return new StaffChange(StaffChangeStatus.RoleNotAllowed);
+            }
+        }
+        else if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, roleKeys) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffChange(refused);
         }
@@ -185,7 +284,14 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         }
 
         membershipId = current.MembershipId;
-        if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, newRoles: null) is not StaffChangeStatus.Changed and var refused)
+        if (actor.BranchTeam)
+        {
+            if (await CheckTeamAsync(connection, transaction, tenantId, actor, current, cancellationToken) is null)
+            {
+                return new StaffChange(await TeamRefusalAsync(connection, transaction, tenantId, actor, current, cancellationToken));
+            }
+        }
+        else if (CompanyStaffRules.CheckChange(actor, membershipId, current.Roles, newRoles: null) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffChange(refused);
         }
@@ -223,18 +329,26 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         }
 
         membershipId = current.MembershipId;
-        if (CompanyStaffRules.CheckScope(actor, membershipId, current.Roles, branchIds) is not StaffChangeStatus.Changed and var refused)
+        if (actor.BranchTeam)
+        {
+            if (await CheckTeamAsync(connection, transaction, tenantId, actor, current, cancellationToken) is not { } team)
+            {
+                return new StaffChange(await TeamRefusalAsync(connection, transaction, tenantId, actor, current, cancellationToken));
+            }
+
+            // Never the whole company, and never a branch that is not the manager's.
+            if (!team.Covers(branchIds))
+            {
+                return new StaffChange(StaffChangeStatus.BranchesRequired);
+            }
+        }
+        else if (CompanyStaffRules.CheckScope(actor, membershipId, current.Roles, branchIds) is not StaffChangeStatus.Changed and var refused)
         {
             return new StaffChange(refused);
         }
 
-        // The ids as stored, and every one a branch of this company. An array, which Dapper expands for IN.
-        var stored = branchIds.Count == 0
-            ? []
-            : (await connection.QueryAsync<string>(new CommandDefinition(
-                "SELECT id FROM branches WHERE tenant_id = @tenantId AND id IN @branchIds",
-                new { tenantId, branchIds = branchIds.ToArray() }, transaction, cancellationToken: cancellationToken))).AsList();
-        if (stored.Count != branchIds.Count)
+        var stored = await StoredBranchesAsync(connection, transaction, tenantId, branchIds, cancellationToken);
+        if (stored is null)
         {
             return new StaffChange(StaffChangeStatus.BranchNotFound);
         }
@@ -273,6 +387,97 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             WHERE m.tenant_id = @tenantId AND m.id = @MembershipId AND m.status = 'active'
             """, new { tenantId, actor.MembershipId }, transaction, cancellationToken: cancellationToken));
         return actor with { ManagesOwners = RolePermissions.For(roles).Contains(Permissions.StaffOwnersManage) };
+    }
+
+    /// <summary>
+    /// The branch team of <paramref name="membershipId"/> (ADR 23), from their membership as it is
+    /// now: null unless it is active and holds <c>staff.branch.manage</c>. Their branches are their
+    /// scope, or every branch of the company when they are not limited (owners never are).
+    /// </summary>
+    private static async Task<BranchTeam?> TeamAsync(
+        MySqlConnection connection, MySqlTransaction? transaction, string tenantId, string? membershipId, CancellationToken cancellationToken)
+    {
+        if (membershipId is null)
+        {
+            return null;
+        }
+
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition("""
+            SELECT a.role_key FROM tenant_memberships m
+            JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
+            WHERE m.tenant_id = @tenantId AND m.id = @membershipId AND m.status = 'active';
+            SELECT branch_id FROM membership_branch_scopes WHERE tenant_id = @tenantId AND membership_id = @membershipId ORDER BY branch_id;
+            SELECT id FROM branches WHERE tenant_id = @tenantId ORDER BY id;
+            """, new { tenantId, membershipId }, transaction, cancellationToken: cancellationToken));
+        var roles = (await results.ReadAsync<string>()).AsList();
+        var scope = (await results.ReadAsync<string>()).AsList();
+        var all = (await results.ReadAsync<string>()).AsList();
+
+        var permissions = RolePermissions.For(roles);
+        if (!permissions.Contains(Permissions.StaffBranchManage))
+        {
+            return null;
+        }
+
+        return BranchTeam.For(membershipId, permissions, scope.Count > 0 && !roles.Contains(TenantRoles.Owner) ? scope : all);
+    }
+
+    /// <summary>The actor's team when <paramref name="member"/> is on it and is not the actor; null otherwise.</summary>
+    private static async Task<BranchTeam?> CheckTeamAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, StaffActor actor, StaffMember member, CancellationToken cancellationToken)
+    {
+        var team = await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken);
+        return team is not null && team.Includes(member) ? team : null;
+    }
+
+    /// <summary>
+    /// Why <see cref="CheckTeamAsync"/> refused: the actor runs no team, tried to change themselves,
+    /// or named someone off their team, who is not found, as another company's member would be.
+    /// </summary>
+    private static async Task<StaffChangeStatus> TeamRefusalAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, StaffActor actor, StaffMember member, CancellationToken cancellationToken) =>
+        await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken) is null ? StaffChangeStatus.NoTeam
+        : string.Equals(member.MembershipId, actor.MembershipId, StringComparison.OrdinalIgnoreCase) ? StaffChangeStatus.Self
+        : StaffChangeStatus.NotFound;
+
+    /// <summary>
+    /// The ids as stored, each a branch of the company; null when any is not. An array, which Dapper
+    /// expands for IN.
+    /// </summary>
+    private static async Task<List<string>?> StoredBranchesAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, IReadOnlyList<string> branchIds, CancellationToken cancellationToken)
+    {
+        if (branchIds.Count == 0)
+        {
+            return [];
+        }
+
+        var stored = (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT id FROM branches WHERE tenant_id = @tenantId AND id IN @branchIds",
+            new { tenantId, branchIds = branchIds.ToArray() }, transaction, cancellationToken: cancellationToken))).AsList();
+        return stored.Count == branchIds.Count ? stored : null;
+    }
+
+    private static async Task<List<string>> InvitationBranchesAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, string invitationId, CancellationToken cancellationToken) =>
+        (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT branch_id FROM invitation_branch_scopes WHERE tenant_id = @tenantId AND invitation_id = @invitationId ORDER BY branch_id",
+            new { tenantId, invitationId }, transaction, cancellationToken: cancellationToken))).AsList();
+
+    /// <summary>The open invitations to <paramref name="email"/>, locked, with their branches.</summary>
+    private static async Task<List<StaffInvitation>> OpenInvitationsAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, string email, CancellationToken cancellationToken)
+    {
+        var rows = await connection.QueryAsync<InvitationRow>(new CommandDefinition(
+            $"SELECT id, email, role_key, expires_at FROM tenant_invitations WHERE tenant_id = @tenantId AND email = @email AND {OpenInvitation} FOR UPDATE",
+            new { tenantId, email }, transaction, cancellationToken: cancellationToken));
+        var open = new List<StaffInvitation>();
+        foreach (var row in rows)
+        {
+            open.Add(row.ToInvitation(await InvitationBranchesAsync(connection, transaction, tenantId, row.Id, cancellationToken)));
+        }
+
+        return open;
     }
 
     /// <summary>An active or suspended member, locked with their role rows; null for a removed or unknown one.</summary>
@@ -345,7 +550,13 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
         // A DATETIME written with UTC_TIMESTAMP(), so UTC whatever the session's time zone.
         public DateTime ExpiresAt { get; init; }
 
-        public StaffInvitation ToInvitation() => new(Id, Email, RoleKey, DateTime.SpecifyKind(ExpiresAt, DateTimeKind.Utc));
+        public StaffInvitation ToInvitation(IReadOnlyList<string> branchIds) => new(Id, Email, RoleKey, DateTime.SpecifyKind(ExpiresAt, DateTimeKind.Utc), branchIds);
+    }
+
+    private sealed class InvitationScopeRow
+    {
+        public string InvitationId { get; init; } = string.Empty;
+        public string BranchId { get; init; } = string.Empty;
     }
 
     private sealed class InviteFacts

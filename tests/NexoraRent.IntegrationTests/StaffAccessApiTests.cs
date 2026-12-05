@@ -169,6 +169,9 @@ public class StaffAccessApiTests(ApiFixture api)
             Assert.Equal(trial, company.GetProperty("id").GetString());
             Assert.Equal("trial", company.GetProperty("status").GetString());
             Assert.Equal("manager", company.GetProperty("role").GetString());
+            var permissions = company.GetProperty("permissions").EnumerateArray().Select(item => item.GetString()).ToList();
+            Assert.Contains(Permissions.StaffManage, permissions);
+            Assert.DoesNotContain(Permissions.BillingManage, permissions);
             Assert.Equal(["platform.audit.read", "platform.tenants.read"],
                 body.GetProperty("platform").GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
 

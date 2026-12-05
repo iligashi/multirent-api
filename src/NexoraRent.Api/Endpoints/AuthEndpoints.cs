@@ -167,6 +167,8 @@ internal static class AuthEndpoints
                 role = TenantRoles.DisplayRole(hasActiveMembership: true, company.Roles),
                 // ADR 18: null for the whole company, else the only branches they work in.
                 branch_ids = company.BranchIds,
+                // What the admin app may offer (ADR 23: a branch manager's team page); the API still checks each request.
+                permissions = RolePermissions.For(company.Roles).Order(StringComparer.Ordinal),
             }),
             platform = new { roles, permissions = PlatformRoles.PermissionsFor(roles).Order(StringComparer.Ordinal) },
         });
@@ -192,6 +194,8 @@ internal static class AuthEndpoints
         {
             InvitationAcceptStatus.Invalid => ErrorHandling.Error(StatusCodes.Status400BadRequest, "This invitation is invalid, used or expired"),
             InvitationAcceptStatus.PlatformStaff => ErrorHandling.Error(StatusCodes.Status409Conflict, "Platform staff cannot join a company; they reach it through support sessions"),
+            InvitationAcceptStatus.AlreadyMember => ErrorHandling.Error(StatusCodes.Status409Conflict,
+                "You are already on this company's staff; ask for your branches to be changed instead"),
             InvitationAcceptStatus.WrongPassword => ErrorHandling.Error(StatusCodes.Status401Unauthorized, "Wrong password for the existing account of this email"),
             InvitationAcceptStatus.DetailsRequired => ErrorHandling.Error(StatusCodes.Status400BadRequest,
                 $"first_name, last_name and a password of at least {CompanyRequest.MinNewPasswordLength} characters are required for a new account"),

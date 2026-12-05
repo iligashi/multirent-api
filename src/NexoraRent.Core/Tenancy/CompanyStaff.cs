@@ -11,16 +11,80 @@ public sealed record StaffMember(
     string MembershipId, string UserId, string Email, string? FirstName, string? LastName, string Status, IReadOnlyList<string> Roles,
     IReadOnlyList<string> BranchIds);
 
-/// <summary>An open invitation: not accepted, not revoked, not expired.</summary>
-public sealed record StaffInvitation(string Id, string Email, string RoleKey, DateTime ExpiresAt);
+/// <summary>
+/// An open invitation: not accepted, not revoked, not expired. <see cref="BranchIds"/> are the
+/// branches whoever accepts is limited to (ADR 23); empty for the whole company.
+/// </summary>
+public sealed record StaffInvitation(string Id, string Email, string RoleKey, DateTime ExpiresAt, IReadOnlyList<string> BranchIds);
 
 public sealed record CompanyStaffList(IReadOnlyList<StaffMember> Members, IReadOnlyList<StaffInvitation> Invitations);
 
 /// <summary>
 /// Who is making a change: their membership, whether they may manage owners, and whether they
-/// signed in recently (ADR 19), which every change touching an owner needs.
+/// signed in recently (ADR 19), which every change touching an owner needs. With
+/// <paramref name="BranchTeam"/> the change goes through the team routes (ADR 23) and may touch only
+/// the actor's branch team, as read under the company lock.
 /// </summary>
-public sealed record StaffActor(string? MembershipId, bool ManagesOwners, bool SignedInRecently = false);
+public sealed record StaffActor(string? MembershipId, bool ManagesOwners, bool SignedInRecently = false, bool BranchTeam = false);
+
+/// <summary>
+/// A branch manager's team (ADR 23): the branches they work in (the whole company's when they are
+/// not limited) and the roles they may give. A member is on the team when they are limited to some
+/// of those branches and hold only roles the manager may give; anyone else is not theirs to see or change.
+/// </summary>
+public sealed record BranchTeam(string? MembershipId, IReadOnlyList<string> BranchIds, IReadOnlyList<string> GrantableRoles)
+{
+    /// <summary>Permissions a branch manager never hands on: running staff, billing and the support-session log.</summary>
+    public static IReadOnlyList<string> Reserved { get; } =
+        [Permissions.StaffManage, Permissions.StaffOwnersManage, Permissions.StaffBranchManage, Permissions.BillingManage, Permissions.SupportSessionsView];
+
+    /// <summary>The team of someone with <paramref name="permissions"/> working in <paramref name="branchIds"/>.</summary>
+    public static BranchTeam For(string? membershipId, IReadOnlySet<string> permissions, IReadOnlyList<string> branchIds)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        ArgumentNullException.ThrowIfNull(branchIds);
+        return new BranchTeam(membershipId, branchIds, Grantable(permissions));
+    }
+
+    /// <summary>
+    /// The roles that grant nothing the manager lacks and nothing reserved: never owner, administrator
+    /// or another branch manager.
+    /// </summary>
+    public static IReadOnlyList<string> Grantable(IReadOnlySet<string> permissions)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        return CompanyStaffRules.Assignable
+            .Where(role => RolePermissions.For([role]) is var granted && !granted.Overlaps(Reserved) && granted.IsSubsetOf(permissions))
+            .ToList();
+    }
+
+    /// <summary>Some branches, every one of them the manager's.</summary>
+    public bool Covers(IReadOnlyCollection<string> branchIds)
+    {
+        ArgumentNullException.ThrowIfNull(branchIds);
+        return branchIds.Count > 0 && branchIds.All(id => BranchIds.Contains(id, StringComparer.OrdinalIgnoreCase));
+    }
+
+    public bool MayGive(IReadOnlyCollection<string> roleKeys)
+    {
+        ArgumentNullException.ThrowIfNull(roleKeys);
+        return roleKeys.All(role => GrantableRoles.Contains(role, StringComparer.Ordinal));
+    }
+
+    /// <summary>On the team: not the manager, limited to some of their branches, and holding only roles they may give.</summary>
+    public bool Includes(StaffMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return !string.Equals(member.MembershipId, MembershipId, StringComparison.OrdinalIgnoreCase) && Covers(member.BranchIds) && MayGive(member.Roles);
+    }
+
+    /// <summary>An invitation of the team: to some of the manager's branches, with a role they may give.</summary>
+    public bool Includes(StaffInvitation invitation)
+    {
+        ArgumentNullException.ThrowIfNull(invitation);
+        return Covers(invitation.BranchIds) && MayGive([invitation.RoleKey]);
+    }
+}
 
 public enum StaffChangeStatus
 {
@@ -50,6 +114,15 @@ public enum StaffChangeStatus
 
     /// <summary>The change touches an owner and the actor has not signed in recently (ADR 19).</summary>
     RecentSignInRequired,
+
+    /// <summary>A branch team change that names no branch, or a branch that is not the manager's (ADR 23).</summary>
+    BranchesRequired,
+
+    /// <summary>The email has an open invitation that is not the branch manager's to replace (ADR 23).</summary>
+    InvitedElsewhere,
+
+    /// <summary>The actor no longer runs a branch team (their role changed since the request began).</summary>
+    NoTeam,
 }
 
 public sealed record StaffInvite(StaffChangeStatus Status, StaffInvitation? Invitation = null);
@@ -60,9 +133,19 @@ public interface ICompanyStaffRepository
 {
     Task<CompanyStaffList> ListAsync(string tenantId, CancellationToken cancellationToken);
 
-    /// <summary>Revokes the open invitations to <paramref name="email"/> and creates a new one.</summary>
+    /// <summary>
+    /// The actor's branch team and its open invitations (ADR 23), with the branches and roles they
+    /// work with; null when the actor no longer runs a team.
+    /// </summary>
+    Task<(CompanyStaffList List, BranchTeam Team)?> ListTeamAsync(string tenantId, StaffActor actor, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Revokes the open invitations to <paramref name="email"/> and creates a new one, limited to
+    /// <paramref name="branchIds"/> (empty for the whole company).
+    /// </summary>
     Task<StaffInvite> InviteAsync(
-        string tenantId, StaffActor actor, string invitedByUserId, string email, string roleKey, string tokenHash, CancellationToken cancellationToken);
+        string tenantId, StaffActor actor, string invitedByUserId, string email, string roleKey, IReadOnlyList<string> branchIds, string tokenHash,
+        CancellationToken cancellationToken);
 
     Task<StaffChangeStatus> RevokeInvitationAsync(string tenantId, StaffActor actor, string invitationId, CancellationToken cancellationToken);
 
@@ -180,6 +263,10 @@ public static class CompanyStaffRequest
         });
         return v.IsValid ? (email!.ToLowerInvariant(), role, v.Issues) : (null, null, v.Issues);
     }
+
+    /// <summary>The invitation's <c>branch_ids</c>: empty when left out (the whole company), null when malformed.</summary>
+    public static (IReadOnlyList<string>? BranchIds, string? Error) ReadInviteBranches(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("branch_ids", out _) ? ReadBranches(body) : ([], null);
 
     /// <summary>One to <see cref="MaxRoles"/> role keys, distinct; whether each may be given is checked against the member.</summary>
     public static (IReadOnlyList<string>? RoleKeys, string? Error) ReadRoles(JsonElement body)
