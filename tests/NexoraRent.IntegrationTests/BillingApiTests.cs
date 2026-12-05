@@ -163,7 +163,9 @@ public class BillingApiTests(ApiFixture api)
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
+        // Whole seconds: a DATETIME column rounds fractions, which could leave a hair over 13 days of grace.
         var trialEnd = DateTime.UtcNow.AddDays(-1);
+        trialEnd = trialEnd.AddTicks(-(trialEnd.Ticks % TimeSpan.TicksPerSecond));
         await ClearInvoicesAsync(db, world.Ids.Tenant);
         await StartTrialAsync(db, world.Ids.Tenant, trialEnd);
         var userId = Guid.NewGuid().ToString();

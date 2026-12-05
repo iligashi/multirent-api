@@ -25,9 +25,15 @@ public sealed class EmailOutbox(MySqlConnectionFactory connections) : IEmailOutb
             INSERT IGNORE INTO email_outbox (id, tenant_id, kind, dedupe_key, to_email, subject, body_text, next_attempt_at)
             VALUES (@id, @tenantId, @kind, @dedupeKey, @To, @Subject, @Body, @now)
             """,
-            new { id = Guid.NewGuid().ToString(), tenantId, kind, dedupeKey, email.To, email.Subject, email.Body, now },
+            new { id = Guid.NewGuid().ToString(), tenantId, kind, dedupeKey, email.To, email.Subject, email.Body, now = WholeSeconds(now) },
             transaction, cancellationToken: cancellationToken));
     }
+
+    /// <summary>
+    /// <paramref name="value"/> without its fraction of a second. DATETIME columns round fractions,
+    /// so a time written as it is could land up to half a second ahead and not be due yet "now".
+    /// </summary>
+    private static DateTime WholeSeconds(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerSecond));
 
     public async Task<IReadOnlyList<string>> DueAsync(DateTime now, int limit, CancellationToken cancellationToken)
     {
@@ -77,7 +83,7 @@ public sealed class EmailOutbox(MySqlConnectionFactory connections) : IEmailOutb
                     attempts,
                     error = EmailRetry.Describe(exception),
                     status = wait is null ? "failed" : "queued",
-                    next = now + (wait ?? TimeSpan.Zero),
+                    next = WholeSeconds(now + (wait ?? TimeSpan.Zero)),
                 },
                 transaction, cancellationToken: cancellationToken));
             outcome = wait is null ? EmailDelivery.Failed : EmailDelivery.Retry;
