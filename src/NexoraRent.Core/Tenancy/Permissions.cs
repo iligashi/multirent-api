@@ -57,6 +57,12 @@ public static class Permissions
     /// </summary>
     public const string SupportSessionsView = "support_sessions.view";
 
+    /// <summary>
+    /// See the company's MultiRent plan, invoices and card; save a card, cancel and resume (ADR 21).
+    /// Owners only: the company's money is not an administrator's to commit.
+    /// </summary>
+    public const string BillingManage = "billing.manage";
+
     /// <summary>Every permission, for checks that the role table only names real ones.</summary>
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -65,7 +71,7 @@ public static class Permissions
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
         ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, StaffOwnersManage, SupportSessionsView,
-        CustomerDocumentsRead, CustomerDocumentsManage,
+        CustomerDocumentsRead, CustomerDocumentsManage, BillingManage,
     };
 }
 
@@ -83,7 +89,7 @@ public static class RolePermissions
     private static readonly Dictionary<string, IReadOnlySet<string>> ByRole = new(StringComparer.Ordinal)
     {
         [TenantRoles.Owner] = Set(Permissions.All),
-        [TenantRoles.Administrator] = Set(Permissions.All.Except([Permissions.StaffOwnersManage])),
+        [TenantRoles.Administrator] = Set(Permissions.All.Except([Permissions.StaffOwnersManage, Permissions.BillingManage])),
 
         // Exactly what users.role = 'staff' could do before roles moved to memberships: read the
         // whole admin area, and run reservations, deliveries and the message inbox.

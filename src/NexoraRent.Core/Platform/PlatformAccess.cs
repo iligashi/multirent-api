@@ -16,10 +16,14 @@ public static class PlatformPermissions
     public const string SupportRead = "platform.support.read";
     public const string SupportWrite = "platform.support.write";
 
+    /// <summary>Make a company complimentary (never charged) or end that (ADR 21).</summary>
+    public const string BillingManage = "platform.billing.manage";
+
     /// <summary>Every platform permission, for checks that the role table only names real ones.</summary>
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         TenantsRead, TenantsCreate, TenantsStatus, TenantsClose, TenantsInviteOwner, StaffGrant, AuditRead, SupportRead, SupportWrite,
+        BillingManage,
     };
 }
 
@@ -42,8 +46,7 @@ public static class PlatformRoles
             PlatformPermissions.SupportRead, PlatformPermissions.SupportWrite),
         [Sre] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.AuditRead, PlatformPermissions.SupportRead),
 
-        // Billing arrives in Phase 4.
-        [Billing] = Set(PlatformPermissions.TenantsRead),
+        [Billing] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.BillingManage),
         // Not tenants.invite_owner: an owner invitation is a permanent way into the company, with
         // none of a support session's limits (security review, December 2026).
         [Support] = Set(PlatformPermissions.TenantsRead, PlatformPermissions.SupportRead),

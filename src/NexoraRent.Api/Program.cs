@@ -34,6 +34,8 @@ builder.Services.AddSingleton<UploadGate>();
 builder.Services.AddSingleton<DocumentScanReadGate>();
 builder.Services.AddHostedService<DriverDocumentRetention>();
 builder.Services.AddHostedService<BookingHoldExpiry>();
+builder.Services.AddSingleton(BillingSettings.Load(builder.Configuration, builder.Environment));
+builder.Services.AddHostedService<BillingCycle>();
 builder.Services.AddScoped<ImageUploader>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -129,6 +131,7 @@ v1.MapAdminSupportSessionEndpoints();
 v1.MapContactEndpoints();
 v1.MapUploadEndpoints();
 v1.MapPlatformEndpoints();
+v1.MapBillingEndpoints();
 
 app.MapFallback(() => ErrorHandling.Error(StatusCodes.Status404NotFound, "Route not found"));
 

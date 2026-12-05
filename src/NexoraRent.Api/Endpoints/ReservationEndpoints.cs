@@ -1,5 +1,6 @@
 using NexoraRent.Api.Auth;
 using NexoraRent.Api.Http;
+using NexoraRent.Core.Billing;
 using NexoraRent.Core.Reservations;
 
 namespace NexoraRent.Api.Endpoints;
@@ -10,6 +11,8 @@ namespace NexoraRent.Api.Endpoints;
 /// </summary>
 internal static class ReservationEndpoints
 {
+    private const string BookingsPaused = "This company is not taking online bookings right now";
+
     public static RouteGroupBuilder MapReservationEndpoints(this RouteGroupBuilder api)
     {
         var reservations = api.MapGroup("/reservations")
@@ -50,8 +53,17 @@ internal static class ReservationEndpoints
         return api;
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, RequestTenant tenant, IReservationRepository repository, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(
+        HttpContext context, RequestTenant tenant, IReservationRepository repository, IBillingRepository billing, BillingSettings billingSettings,
+        TimeProvider time, CancellationToken cancellationToken)
     {
+        // A company long overdue on its MultiRent bill takes no new online bookings (ADR 21);
+        // its staff can still book in the admin, and confirmed rentals run as booked.
+        if ((await billingSettings.StandingAsync(billing, tenant.Id, time.GetUtcNow().UtcDateTime, cancellationToken)).BookingsPaused)
+        {
+            return ErrorHandling.Error(StatusCodes.Status403Forbidden, BookingsPaused, "bookings_paused");
+        }
+
         var (body, bodyError) = await JsonBody.ReadObjectAsync(context.Request, cancellationToken);
         if (bodyError is not null)
         {

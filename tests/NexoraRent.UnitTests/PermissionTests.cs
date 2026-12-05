@@ -13,13 +13,19 @@ public class PermissionTests
     ];
 
     [Fact]
-    public void Owners_have_every_permission_and_administrators_all_but_managing_owners()
+    public void Owners_have_every_permission_and_administrators_all_but_managing_owners_and_billing()
     {
         Assert.Equal(Permissions.All, RolePermissions.For([TenantRoles.Owner]));
-        Assert.Equal(Permissions.All.Except([Permissions.StaffOwnersManage]).ToHashSet(), RolePermissions.For([TenantRoles.Administrator]).ToHashSet());
+        Assert.Equal(
+            Permissions.All.Except([Permissions.StaffOwnersManage, Permissions.BillingManage]).ToHashSet(),
+            RolePermissions.For([TenantRoles.Administrator]).ToHashSet());
         Assert.All(
             RolePermissions.Roles.Where(role => role != TenantRoles.Owner),
-            role => Assert.DoesNotContain(Permissions.StaffOwnersManage, RolePermissions.For([role])));
+            role =>
+            {
+                Assert.DoesNotContain(Permissions.StaffOwnersManage, RolePermissions.For([role]));
+                Assert.DoesNotContain(Permissions.BillingManage, RolePermissions.For([role]));
+            });
     }
 
     [Fact]

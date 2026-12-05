@@ -56,6 +56,12 @@ public class PlatformCompanyApiTests(ApiFixture api)
                 SELECT t.status, l.currency, l.country FROM tenants t JOIN legal_entities l ON l.tenant_id = t.id WHERE t.id = @tenantId
                 """, new { tenantId }));
 
+            // A new company starts its 14-day trial of MultiRent (ADR 21).
+            var trial = await db.QuerySingleAsync<(string Status, DateTime EndsAt)>(
+                "SELECT status, trial_ends_at FROM tenant_subscriptions WHERE tenant_id = @tenantId", new { tenantId });
+            Assert.Equal("trialing", trial.Status);
+            Assert.InRange(trial.EndsAt, DateTime.UtcNow.AddDays(14).AddMinutes(-5), DateTime.UtcNow.AddDays(14).AddMinutes(5));
+
             var listed = (await JsonAsync(await SendAsync(HttpMethod.Get, "/api/v1/platform/companies", platform)))
                 .GetProperty("companies").EnumerateArray().Single(company => company.GetProperty("id").GetString() == tenantId);
             Assert.Equal([$"{slug}.nexorarent.com"], listed.GetProperty("domains").EnumerateArray().Select(d => d.GetString()));
@@ -393,6 +399,8 @@ public class PlatformCompanyApiTests(ApiFixture api)
             DELETE FROM tenant_domains WHERE tenant_id = @tenantId;
             DELETE FROM brands WHERE tenant_id = @tenantId;
             DELETE FROM legal_entities WHERE tenant_id = @tenantId;
+            DELETE FROM billing_invoices WHERE tenant_id = @tenantId;
+            DELETE FROM tenant_subscriptions WHERE tenant_id = @tenantId;
             DELETE FROM tenants WHERE id = @tenantId;
             """, new { tenantId });
     }

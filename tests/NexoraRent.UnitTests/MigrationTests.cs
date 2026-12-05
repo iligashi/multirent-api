@@ -22,6 +22,7 @@ public class MigrationTests
                 "019_document_scans.sql",
                 "020_car_and_brand_branches.sql",
                 "021_branch_scope_keys.sql",
+                "022_subscription_billing.sql",
             ],
             MigrationRunner.All.Select(migration => migration.Name));
         Assert.All(MigrationRunner.All, migration => Assert.False(string.IsNullOrWhiteSpace(migration.Sql)));
