@@ -243,6 +243,15 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
         var membership = await connection.QuerySingleOrDefaultAsync<MembershipRow>(new CommandDefinition(
             "SELECT id, status FROM tenant_memberships WHERE tenant_id = @TenantId AND user_id = @userId FOR UPDATE",
             new { invitation.TenantId, userId }, transaction, cancellationToken: cancellationToken));
+        // Branches the invitation limits its member to (ADR 23); none means the whole company.
+        var branchIds = (await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT branch_id FROM invitation_branch_scopes WHERE tenant_id = @TenantId AND invitation_id = @Id",
+            new { invitation.TenantId, invitation.Id }, transaction, cancellationToken: cancellationToken))).AsList();
+        if (branchIds.Count > 0 && membership?.Status == "active")
+        {
+            return new InvitationAccept(InvitationAcceptStatus.AlreadyMember);
+        }
+
         var membershipId = membership?.Id;
         if (membershipId is null)
         {
@@ -272,8 +281,13 @@ public sealed class PlatformCompanyRepository(MySqlConnectionFactory connections
             """,
             new { invitation.TenantId, membershipId, invitation.RoleKey, invitation.Id }, transaction, cancellationToken: cancellationToken));
 
+        // Only a new or returning member reaches here with branches, so they start with exactly these.
+        await connection.ExecuteAsync(new CommandDefinition(
+            "INSERT INTO membership_branch_scopes (tenant_id, membership_id, branch_id) VALUES (@TenantId, @membershipId, @branchId)",
+            branchIds.Select(branchId => new { invitation.TenantId, membershipId, branchId }), transaction, cancellationToken: cancellationToken));
+
         await AuditAsync(connection, transaction, new PlatformActor(userId, requestId), "tenant_invitation.accept", invitation.TenantId, reason: null,
-            new { invitation_id = invitation.Id, role_key = invitation.RoleKey, account_created = user is null }, cancellationToken);
+            new { invitation_id = invitation.Id, role_key = invitation.RoleKey, branch_ids = branchIds, account_created = user is null }, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return new InvitationAccept(InvitationAcceptStatus.Accepted, invitation.TenantId, invitation.TenantSlug, invitation.TenantName);

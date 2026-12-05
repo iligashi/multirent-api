@@ -156,6 +156,11 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    asks for the password (`POST /auth/staff/reauthenticate`). Ownership transfer, exports, domain
    changes and large refunds use the same check when built; a second approver comes with the first
    of them. `RecentSignInApiTests` cover it.
+4. **Branch teams:** done ([ADR 23](../adr/0023-branch-teams.md)). A branch manager
+   (`staff.branch.manage`) invites into their own branches, and changes the roles, branches and
+   status of members limited to their branches (`/admin/team`), with roles that give nothing they
+   lack and never staff, billing or the support-session log. Invitations carry branches (migration
+   024), also from `/admin/staff`. `BranchTeamApiTests` and the matrix cover it. Admin screen: Staff.
 
 ### Phase 4: finance and platform billing
 
@@ -201,6 +206,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [20](../adr/0020-bulk-actions.md) | Bulk actions: one change for up to 100 bookings, cars, reviews or messages, each answered on its own | — | accepted |
 | [21](../adr/0021-subscription-billing.md) | Subscription billing: base fee + fee per active branch, 14-day trial, grace then paused bookings; demo provider until Paddle | §19 Q7, Q8 | accepted |
 | [22](../adr/0022-billing-documents-and-email.md) | Invoice PDFs; an email outbox (same transaction, background sender, retries) and failed-charge emails to owners | Phase 4 | accepted |
+| [23](../adr/0023-branch-teams.md) | Branch managers invite and manage members limited to their branches, with roles that give nothing they lack | ADR-0017 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4: [ADR 21](../adr/0021-subscription-billing.md)),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and

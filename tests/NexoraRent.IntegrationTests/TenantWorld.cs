@@ -92,6 +92,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             INSERT INTO branches (id, tenant_id, name, city, is_active) VALUES (@Location, @Tenant, @Marker, 'Drenas', true);
             UPDATE cars SET home_branch_id = @Location WHERE tenant_id = @Tenant AND id = @Car;
             INSERT INTO brand_branches (tenant_id, brand_id, branch_id) VALUES (@Tenant, @Brand, @Location);
+            INSERT INTO invitation_branch_scopes (tenant_id, invitation_id, branch_id) VALUES (@Tenant, @Invitation, @Location);
             INSERT INTO extras (id, tenant_id, name, price_per_day, is_active) VALUES (@Extra, @Tenant, @Marker, 4.00, true);
             INSERT INTO seasonal_pricing (id, tenant_id, car_id, name, start_date, end_date, multiplier)
               VALUES (@Season, @Tenant, @Car, @Marker, '2032-07-01', '2032-07-31', 1.10);
