@@ -167,6 +167,8 @@ internal static class AuthEndpoints
                 role = TenantRoles.DisplayRole(hasActiveMembership: true, company.Roles),
                 // ADR 18: null for the whole company, else the only branches they work in.
                 branch_ids = company.BranchIds,
+                // What the admin app may offer (ADR 23: a branch manager's team page); the API still checks each request.
+                permissions = RolePermissions.For(company.Roles).Order(StringComparer.Ordinal),
             }),
             platform = new { roles, permissions = PlatformRoles.PermissionsFor(roles).Order(StringComparer.Ordinal) },
         });
