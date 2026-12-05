@@ -170,7 +170,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
    `BillingApiTests` and `BillingRulesTests` cover it.
 2. **Invoice PDFs and failed-charge email** ([ADR 22](../adr/0022-billing-documents-and-email.md)).
    Owners and the platform download each charge as a PDF. The renewal cycle emails the owners
-   when a renewal fails or a trial ends without a card, through an email outbox written in the
+   when a renewal fails, a trial ends without a card or a renewal is due with no card, through an email outbox written in the
    same transaction and sent by a background sender with retries (`Email__Transport`: `smtp`,
    `pickup` in Development, `none` elsewhere by default). `BillingDocumentsTests` and
    `BillingApiTests` cover it.

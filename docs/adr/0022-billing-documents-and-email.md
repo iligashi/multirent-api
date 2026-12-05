@@ -60,6 +60,8 @@ The renewal cycle (ADR 21) emails each active **owner** of the company, in Engli
 - **A renewal charge failed:** the amount, the invoice number, the date online bookings pause
   (14 days after the company fell behind) and a link to the billing page.
 - **The trial ended without a card:** the first month's amount, the same date and link.
+- **A renewal is due with no card to charge** (none saved, or one saved with another provider):
+  the amount due, the same date and link.
 
 A charge the owner makes themselves on the billing page (pay now, a new card) is not emailed:
 they see the result at once.
