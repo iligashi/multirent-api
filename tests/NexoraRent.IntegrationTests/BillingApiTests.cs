@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MySqlConnector;
 using NexoraRent.Api.Auth;
 using NexoraRent.Core.Billing;
+using NexoraRent.Core.Documents;
 using NexoraRent.Core.Platform;
 using NexoraRent.Core.Tenancy;
 
@@ -20,6 +21,8 @@ public class BillingApiTests(ApiFixture api)
 {
     private const string Billing = "/api/v1/admin/billing";
 
+    private static readonly BillingMail Mail = new("https://app.example.test");
+
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -28,6 +31,7 @@ public class BillingApiTests(ApiFixture api)
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
         var now = DateTime.UtcNow;
+        await ClearInvoicesAsync(db, world.Ids.Tenant);
         await StartTrialAsync(db, world.Ids.Tenant, now.AddDays(10));
         var owner = TestData.AccessToken(world.Ids.Owner);
         var recent = TestData.RecentToken(world.Ids.Owner);
@@ -70,6 +74,35 @@ public class BillingApiTests(ApiFixture api)
         Assert.Equal(1, await db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM billing_invoices WHERE tenant_id = @Tenant AND status = 'failed'", new { world.Ids.Tenant }));
 
+        // The owner is emailed once about the failed renewal (ADR 22), with the invoice, the pause date and a link.
+        var email = await db.QuerySingleAsync<(string To, string Subject, string Body, string Status)>(
+            "SELECT to_email, subject, body_text, status FROM email_outbox WHERE tenant_id = @Tenant AND kind = 'billing.charge_failed'",
+            new { world.Ids.Tenant });
+        Assert.Equal(await db.ExecuteScalarAsync<string>("SELECT email FROM users WHERE id = @Owner", new { world.Ids.Owner }), email.To);
+        Assert.Equal("queued", email.Status);
+        Assert.Contains("payment failed", email.Subject, StringComparison.Ordinal);
+        Assert.Contains("https://app.example.test/admin/billing", email.Body, StringComparison.Ordinal);
+        Assert.Contains(BillingInvoicePdf.Date(paid.End.AddDays(14)), email.Body, StringComparison.Ordinal);
+        Assert.Contains("Demo billing", email.Body, StringComparison.Ordinal);
+
+        // The failed invoice as a PDF, kept out of caches; owners only, and only the company's own.
+        var failedId = await db.ExecuteScalarAsync<string>(
+            "SELECT id FROM billing_invoices WHERE tenant_id = @Tenant AND status = 'failed'", new { world.Ids.Tenant });
+        using (var pdf = await GetAsync($"{Billing}/invoices/{failedId}/pdf", owner))
+        {
+            Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+            Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+            Assert.True(pdf.Headers.CacheControl?.NoStore);
+            var text = System.Text.Encoding.Latin1.GetString(await pdf.Content.ReadAsByteArrayAsync(Cancel));
+            Assert.StartsWith("%PDF", text, StringComparison.Ordinal);
+            Assert.Contains("PAYMENT FAILED", text, StringComparison.Ordinal);
+        }
+
+        using (var missing = await GetAsync($"{Billing}/invoices/{Guid.NewGuid()}/pdf", owner))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+
         // Twenty days past due: the storefront stops taking bookings; every staff member sees why.
         await db.ExecuteAsync(
             "UPDATE tenant_subscriptions SET past_due_since = @since WHERE tenant_id = @Tenant", new { world.Ids.Tenant, since = now.AddDays(-20) });
@@ -90,11 +123,33 @@ public class BillingApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_renewal_due_with_no_card_falls_past_due_and_tells_the_owners_once()
+    {
+        await using var world = await TenantWorld.CreateAsync(api);
+        await using var db = await api.OpenDatabaseAsync();
+        var periodEnd = DateTime.UtcNow.AddDays(-1);
+        periodEnd = periodEnd.AddTicks(-(periodEnd.Ticks % TimeSpan.TicksPerSecond));
+        await ClearInvoicesAsync(db, world.Ids.Tenant);
+        await db.ExecuteAsync("""
+            INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, current_period_start, current_period_end)
+            SELECT @Tenant, id, 'active', @start, @periodEnd FROM billing_plans WHERE code = 'standard'
+            """, new { world.Ids.Tenant, start = periodEnd.AddMonths(-1), periodEnd });
+
+        Assert.Equal(CycleStep.MarkPastDue, await CycleAsync(world.Ids.Tenant, DateTime.UtcNow));
+        Assert.Equal(CycleStep.None, await CycleAsync(world.Ids.Tenant, DateTime.UtcNow.AddMinutes(1)));
+        var ownerEmail = await db.ExecuteScalarAsync<string>("SELECT email FROM users WHERE id = @Owner", new { world.Ids.Owner });
+        Assert.Equal([ownerEmail!], await db.QueryAsync<string>(
+            "SELECT to_email FROM email_outbox WHERE tenant_id = @Tenant AND kind = @kind", new { world.Ids.Tenant, kind = BillingEmailKinds.CardMissing }));
+        Assert.Equal(0, await InvoicesAsync(db, world.Ids.Tenant));
+    }
+
+    [Fact]
     public async Task Cancelling_ends_the_subscription_at_the_periods_end_and_resuming_takes_it_back()
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
         var periodEnd = DateTime.UtcNow.AddDays(20);
+        await ClearInvoicesAsync(db, world.Ids.Tenant);
         await db.ExecuteAsync("""
             INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, current_period_start, current_period_end, provider, card_token, card_label)
             SELECT @Tenant, id, 'active', @start, @periodEnd, 'demo', 'demo_card_approve', 'Demo Visa' FROM billing_plans WHERE code = 'standard'
@@ -129,7 +184,10 @@ public class BillingApiTests(ApiFixture api)
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
+        // Whole seconds: a DATETIME column rounds fractions, which could leave a hair over 13 days of grace.
         var trialEnd = DateTime.UtcNow.AddDays(-1);
+        trialEnd = trialEnd.AddTicks(-(trialEnd.Ticks % TimeSpan.TicksPerSecond));
+        await ClearInvoicesAsync(db, world.Ids.Tenant);
         await StartTrialAsync(db, world.Ids.Tenant, trialEnd);
         var userId = Guid.NewGuid().ToString();
         await db.ExecuteAsync("""
@@ -141,10 +199,20 @@ public class BillingApiTests(ApiFixture api)
         {
             var admin = TestData.RecentToken(userId);
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, Billing, admin)).Status);
+            using (var pdf = await GetAsync($"{Billing}/invoices/{Guid.NewGuid()}/pdf", admin))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, pdf.StatusCode);
+            }
+
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Put, $"{Billing}/card", admin, new { test_card = DemoCards.Approve })).Status);
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, $"{Billing}/standing", admin)).Status);
 
             Assert.Equal(CycleStep.MarkPastDue, await CycleAsync(world.Ids.Tenant, DateTime.UtcNow));
+            // The owner is told the trial ended without a card; the administrator is not an owner.
+            var emailed = (await db.QueryAsync<string>(
+                "SELECT to_email FROM email_outbox WHERE tenant_id = @Tenant AND kind = 'billing.trial_ended'", new { world.Ids.Tenant })).ToList();
+            var ownerEmail = await db.ExecuteScalarAsync<string>("SELECT email FROM users WHERE id = @Owner", new { world.Ids.Owner });
+            Assert.Equal([ownerEmail!], emailed);
             var standing = await SendAsync(HttpMethod.Get, $"{Billing}/standing", admin);
             Assert.Equal(BillingStandings.Grace, standing.Body.GetProperty("standing").GetString());
             Assert.Equal(13, standing.Body.GetProperty("grace_days_left").GetInt32());
@@ -180,6 +248,18 @@ public class BillingApiTests(ApiFixture api)
             Assert.Equal("complimentary", seen.Body.GetProperty("subscription").GetProperty("status").GetString());
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, $"/api/v1/platform/companies/{Guid.NewGuid()}/billing", support)).Status);
 
+            // Any reader of companies opens an invoice PDF; an invoice of another company is not found.
+            using (var pdf = await GetAsync($"{path}/invoices/{world.Ids.BillingInvoice}/pdf", support))
+            {
+                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+            }
+
+            using (var other = await GetAsync($"/api/v1/platform/companies/{Guid.NewGuid()}/billing/invoices/{world.Ids.BillingInvoice}/pdf", support))
+            {
+                Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+            }
+
             var body = new { complimentary = false, reason = "Trial agreed with the owner" };
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Put, $"{path}/complimentary", support, body)).Status);
             Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Put, $"{path}/complimentary", billing, new { complimentary = false, reason = "x" })).Status);
@@ -213,11 +293,22 @@ public class BillingApiTests(ApiFixture api)
         }
     }
 
+    private async Task<HttpResponseMessage> GetAsync(string path, string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await api.CreateClient().SendAsync(request, Cancel);
+    }
+
     private static Task<int> StartTrialAsync(MySqlConnection db, string tenantId, DateTime trialEndsAt) =>
         db.ExecuteAsync("""
             INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, trial_ends_at)
             SELECT @tenantId, id, 'trialing', @trialEndsAt FROM billing_plans WHERE code = 'standard'
             """, new { tenantId, trialEndsAt });
+
+    /// <summary>Drops the sample invoice every test company has (for the cross-tenant matrix), so counts start at zero.</summary>
+    private static Task<int> ClearInvoicesAsync(MySqlConnection db, string tenantId) =>
+        db.ExecuteAsync("DELETE FROM billing_invoices WHERE tenant_id = @tenantId", new { tenantId });
 
     private static Task<int> InvoicesAsync(MySqlConnection db, string tenantId) =>
         db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM billing_invoices WHERE tenant_id = @tenantId", new { tenantId });
@@ -237,7 +328,7 @@ public class BillingApiTests(ApiFixture api)
     {
         await using var scope = api.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IBillingRepository>()
-            .RunCycleAsync(tenantId, new DemoBillingProvider(), now, Cancel);
+            .RunCycleAsync(tenantId, new DemoBillingProvider(), now, Mail, Cancel);
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> BookAsync(TenantIds ids)

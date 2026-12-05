@@ -2,8 +2,11 @@ using System.Text.Json;
 using Dapper;
 using MySqlConnector;
 using NexoraRent.Core.Billing;
+using NexoraRent.Core.Email;
 using NexoraRent.Core.Platform;
+using NexoraRent.Core.Tenancy;
 using NexoraRent.Infrastructure.Data;
+using NexoraRent.Infrastructure.Email;
 
 namespace NexoraRent.Infrastructure.Billing;
 
@@ -85,7 +88,7 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
         if (BillingRules.ChargeOnCardSave(subscription))
         {
             var withCard = subscription with { Provider = provider.Name, CardToken = card.Token, CardLabel = card.Label };
-            status = await ChargeAsync(connection, transaction, withCard, provider, now, cancellationToken)
+            status = (await ChargeAsync(connection, transaction, withCard, provider, now, cancellationToken)).Approved
                 ? BillingChangeStatus.Changed
                 : BillingChangeStatus.Declined;
         }
@@ -147,7 +150,7 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
         }
         else
         {
-            status = await ChargeAsync(connection, transaction, subscription, provider, now, cancellationToken)
+            status = (await ChargeAsync(connection, transaction, subscription, provider, now, cancellationToken)).Approved
                 ? BillingChangeStatus.Changed
                 : BillingChangeStatus.Declined;
         }
@@ -170,7 +173,7 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
             """, new { now, limit }, cancellationToken: cancellationToken))).ToList();
     }
 
-    public async Task<CycleStep> RunCycleAsync(string tenantId, IBillingProvider provider, DateTime now, CancellationToken cancellationToken)
+    public async Task<CycleStep> RunCycleAsync(string tenantId, IBillingProvider provider, DateTime now, BillingMail? mail, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -187,16 +190,44 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
         }
 
         var step = BillingRules.Due(subscription, now);
+        // Bookings pause this long after the company first fell behind (ADR 21).
+        var pausesOn = (subscription.PastDueSince ?? BillingRules.EndedAt(subscription, now)) + BillingRules.GracePeriod;
         switch (step)
         {
             case CycleStep.Charge:
-                await ChargeAsync(connection, transaction, subscription, provider, now, cancellationToken);
+                var charged = await ChargeAsync(connection, transaction, subscription, provider, now, cancellationToken);
+                if (!charged.Approved && mail is not null)
+                {
+                    await EmailOwnersAsync(
+                        connection, transaction, tenantId, BillingEmailKinds.ChargeFailed, charged.InvoiceId, now,
+                        company => BillingEmails.ChargeFailed(
+                            company, BillingRules.InvoiceNumber(charged.Seq), charged.TotalCents, charged.Currency, pausesOn, mail, !provider.IsLive),
+                        cancellationToken);
+                }
+
                 break;
             case CycleStep.MarkPastDue:
                 await connection.ExecuteAsync(new CommandDefinition("""
                     UPDATE tenant_subscriptions SET status = 'past_due', past_due_since = COALESCE(past_due_since, @since)
                     WHERE tenant_id = @tenantId
                     """, new { tenantId, since = BillingRules.EndedAt(subscription, now) }, transaction, cancellationToken: cancellationToken));
+                // A trial that ended, or a renewal due, with no card this provider can charge: the owners
+                // hear of it now, not when bookings pause.
+                if (mail is not null && subscription.Status is SubscriptionStatuses.Trialing or SubscriptionStatuses.Active)
+                {
+                    var plan = await PlanAsync(connection, transaction, subscription.PlanId, cancellationToken)
+                        ?? throw new InvalidOperationException($"Subscription of {tenantId} names a missing plan");
+                    var amount = plan.AmountCents(await ActiveBranchesAsync(connection, transaction, tenantId, cancellationToken));
+                    var trial = subscription.Status == SubscriptionStatuses.Trialing;
+                    await EmailOwnersAsync(
+                        connection, transaction, tenantId, trial ? BillingEmailKinds.TrialEnded : BillingEmailKinds.CardMissing,
+                        $"{tenantId}:{BillingRules.EndedAt(subscription, now):yyyyMMddHHmmss}", now,
+                        company => trial
+                            ? BillingEmails.TrialEnded(company, amount, plan.Currency, pausesOn, mail, !provider.IsLive)
+                            : BillingEmails.CardMissing(company, amount, plan.Currency, pausesOn, mail, !provider.IsLive),
+                        cancellationToken);
+                }
+
                 break;
             case CycleStep.Cancel:
                 await connection.ExecuteAsync(new CommandDefinition(
@@ -277,11 +308,54 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
     private static bool Chargeable(Subscription subscription, IBillingProvider provider) =>
         subscription.HasCard && string.Equals(subscription.Provider, provider.Name, StringComparison.Ordinal);
 
+    public async Task<BillingInvoiceDocument?> InvoiceDocumentAsync(string tenantId, string invoiceId, CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        // The company's first legal entity (ADR 3) is the one billed; a company without one is billed by name.
+        var row = await connection.QuerySingleOrDefaultAsync<InvoiceDocumentRow>(new CommandDefinition("""
+            SELECT i.id, i.seq, i.period_start, i.period_end, i.branch_count, i.base_price_cents, i.branch_price_cents, i.total_cents,
+                   i.currency, i.status, i.failure_reason, i.created_at, i.provider,
+                   t.name AS company_name, l.legal_name, l.tax_number, l.address
+            FROM billing_invoices i
+            JOIN tenants t ON t.id = i.tenant_id
+            LEFT JOIN legal_entities l ON l.id = (
+              SELECT e.id FROM legal_entities e WHERE e.tenant_id = i.tenant_id ORDER BY e.created_at, e.id LIMIT 1)
+            WHERE i.tenant_id = @tenantId AND i.id = @invoiceId
+            """, new { tenantId, invoiceId }, cancellationToken: cancellationToken));
+        return row?.ToDocument();
+    }
+
+    /// <summary>
+    /// Queues an email to each active owner of the company, in the cycle's transaction: sent only if
+    /// the change commits, and once per owner for each <paramref name="eventKey"/>.
+    /// </summary>
+    private static async Task EmailOwnersAsync(
+        MySqlConnection connection, MySqlTransaction transaction, string tenantId, string kind, string eventKey, DateTime now,
+        Func<string, (string Subject, string Body)> compose, CancellationToken cancellationToken)
+    {
+        var company = await connection.ExecuteScalarAsync<string>(new CommandDefinition(
+            "SELECT name FROM tenants WHERE id = @tenantId", new { tenantId }, transaction, cancellationToken: cancellationToken)) ?? string.Empty;
+        var owners = await connection.QueryAsync<OwnerRow>(new CommandDefinition("""
+            SELECT DISTINCT u.id AS user_id, u.email
+            FROM tenant_memberships m
+            JOIN users u ON u.id = m.user_id
+            JOIN membership_role_assignments a ON a.tenant_id = m.tenant_id AND a.membership_id = m.id
+            WHERE m.tenant_id = @tenantId AND m.status = 'active' AND a.role_key = @owner
+            """, new { tenantId, owner = TenantRoles.Owner }, transaction, cancellationToken: cancellationToken));
+
+        var (subject, body) = compose(company);
+        foreach (var owner in owners)
+        {
+            await EmailOutbox.EnqueueAsync(
+                connection, transaction, tenantId, kind, $"{kind}:{eventKey}:{owner.UserId}", new OutgoingEmail(owner.Email, subject, body), now, cancellationToken);
+        }
+    }
+
     /// <summary>
     /// Charges the month ahead and records the invoice; on approval the subscription is active for
-    /// that month, on decline it is past due. Returns whether the charge was approved.
+    /// that month, on decline it is past due.
     /// </summary>
-    private static async Task<bool> ChargeAsync(
+    private static async Task<Charged> ChargeAsync(
         MySqlConnection connection, MySqlTransaction transaction, Subscription subscription, IBillingProvider provider, DateTime now,
         CancellationToken cancellationToken)
     {
@@ -302,6 +376,7 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
                 $"{subscription.TenantId}:{periodStart:O}"),
             cancellationToken);
 
+        var invoiceId = Guid.NewGuid().ToString();
         await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO billing_invoices (id, tenant_id, period_start, period_end, branch_count, base_price_cents, branch_price_cents,
               total_cents, currency, status, provider, provider_reference, failure_reason)
@@ -310,7 +385,7 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
             """,
             new
             {
-                id = Guid.NewGuid().ToString(),
+                id = invoiceId,
                 subscription.TenantId,
                 periodStart,
                 periodEnd,
@@ -325,6 +400,9 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
                 result.FailureReason,
             },
             transaction, cancellationToken: cancellationToken));
+        var seq = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "SELECT seq FROM billing_invoices WHERE tenant_id = @TenantId AND id = @invoiceId",
+            new { subscription.TenantId, invoiceId }, transaction, cancellationToken: cancellationToken));
 
         if (result.Approved)
         {
@@ -345,8 +423,11 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
                 """, new { subscription.TenantId, since = BillingRules.EndedAt(subscription, now) }, transaction, cancellationToken: cancellationToken));
         }
 
-        return result.Approved;
+        return new Charged(result.Approved, invoiceId, seq, amount, plan.Currency);
     }
+
+    /// <summary>What a charge attempt wrote: whether it was approved, and its invoice.</summary>
+    private sealed record Charged(bool Approved, string InvoiceId, long Seq, int TotalCents, string Currency);
 
     private static async Task<Subscription?> SubscriptionAsync(
         MySqlConnection connection, MySqlTransaction? transaction, string tenantId, bool forUpdate, CancellationToken cancellationToken)
@@ -421,5 +502,38 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
         public BillingInvoice ToInvoice() => new(
             Id, BillingRules.InvoiceNumber(Seq), Utc(PeriodStart)!.Value, Utc(PeriodEnd)!.Value, BranchCount, BasePriceCents, BranchPriceCents,
             TotalCents, Currency, Status, FailureReason, Utc(CreatedAt)!.Value);
+    }
+
+    private sealed class InvoiceDocumentRow
+    {
+        public string Id { get; init; } = string.Empty;
+        public long Seq { get; init; }
+        public DateTime PeriodStart { get; init; }
+        public DateTime PeriodEnd { get; init; }
+        public int BranchCount { get; init; }
+        public int BasePriceCents { get; init; }
+        public int BranchPriceCents { get; init; }
+        public int TotalCents { get; init; }
+        public string Currency { get; init; } = string.Empty;
+        public string Status { get; init; } = string.Empty;
+        public string? FailureReason { get; init; }
+        public DateTime CreatedAt { get; init; }
+        public string Provider { get; init; } = string.Empty;
+        public string CompanyName { get; init; } = string.Empty;
+        public string? LegalName { get; init; }
+        public string? TaxNumber { get; init; }
+        public string? Address { get; init; }
+
+        public BillingInvoiceDocument ToDocument() => new(
+            new BillingInvoice(
+                Id, BillingRules.InvoiceNumber(Seq), Utc(PeriodStart)!.Value, Utc(PeriodEnd)!.Value, BranchCount, BasePriceCents, BranchPriceCents,
+                TotalCents, Currency, Status, FailureReason, Utc(CreatedAt)!.Value),
+            CompanyName, LegalName, TaxNumber, Address, Provider);
+    }
+
+    private sealed class OwnerRow
+    {
+        public string UserId { get; init; } = string.Empty;
+        public string Email { get; init; } = string.Empty;
     }
 }

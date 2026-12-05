@@ -67,6 +67,7 @@ internal sealed class TenantWorld : IAsyncDisposable
             Template = New(),
             Rule = New(),
             Delivery = New(),
+            BillingInvoice = New(),
         };
 
         await db.ExecuteAsync("""
@@ -138,12 +139,17 @@ internal sealed class TenantWorld : IAsyncDisposable
             INSERT INTO delivery_assignments (id, tenant_id, reservation_id, driver_id, type, destination_address)
               VALUES (@Delivery, @Tenant, @Reservation, @Owner, 'delivery', @Marker);
             INSERT INTO driver_locations (id, tenant_id, driver_id, assignment_id, lat, lng) VALUES (@DriverLocation, @Tenant, @Owner, @Delivery, 42, 21);
+
+            INSERT INTO billing_invoices (id, tenant_id, period_start, period_end, branch_count, base_price_cents, branch_price_cents,
+                total_cents, currency, status, provider, failure_reason)
+              VALUES (@BillingInvoice, @Tenant, CURRENT_DATE, CURRENT_DATE + INTERVAL 1 MONTH, 1, 4900, 1900, 6800, 'EUR', 'failed', 'demo', @Marker);
             """,
             new
             {
                 ids.Tenant, ids.Marker, ids.Host, ids.Owner, ids.Membership, ids.Invitation, ids.Customer, ids.CustomerEmail, ids.Car, ids.CarSlug, ids.Image,
                 ids.Location, ids.Extra, ids.Reservation, ids.CompletedReservation, ids.Driver, ids.Scan, ids.Review, ids.Blog, ids.BlogSlug, ids.Message,
                 ids.Expense, ids.MaintenanceType, ids.MaintenanceRecord, ids.LoyaltyAccount, ids.Reward, ids.Template, ids.Rule, ids.Delivery,
+                ids.BillingInvoice,
                 Slug = $"matrix-{tag}",
                 MarkerJson = $"\"{ids.Marker}\"",
                 OwnerEmail = $"matrix-owner-{tag}@example.test",
@@ -268,4 +274,7 @@ internal sealed record TenantIds
     public string Template { get; init; } = "";
     public string Rule { get; init; } = "";
     public string Delivery { get; init; } = "";
+
+    /// <summary>A failed MultiRent subscription charge (ADR 21), for its PDF (ADR 22).</summary>
+    public string BillingInvoice { get; init; } = "";
 }

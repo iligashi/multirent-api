@@ -6,10 +6,11 @@ namespace NexoraRent.Api;
 /// Every 15 minutes, moves on the subscriptions whose trial or period has ended (ADR 21): charges
 /// the saved card, marks a company without one past due, or ends a cancelled subscription. Each
 /// company is handled in its own transaction with its subscription row locked, so instances
-/// running side by side cannot charge a month twice. Off while billing is off.
+/// running side by side cannot charge a month twice. Owners are emailed about a failed renewal or a
+/// trial ended without a card when email is set up (ADR 22). Off while billing is off.
 /// </summary>
 internal sealed partial class BillingCycle(
-    IServiceScopeFactory scopes, BillingSettings settings, TimeProvider time, ILogger<BillingCycle> logger) : BackgroundService
+    IServiceScopeFactory scopes, BillingSettings settings, EmailSettings email, TimeProvider time, ILogger<BillingCycle> logger) : BackgroundService
 {
     private static readonly TimeSpan FirstRun = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -54,7 +55,7 @@ internal sealed partial class BillingCycle(
             {
                 try
                 {
-                    var step = await billing.RunCycleAsync(tenantId, provider, now, cancellationToken);
+                    var step = await billing.RunCycleAsync(tenantId, provider, now, email.BillingMail, cancellationToken);
                     LogStep(logger, tenantId, step);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)

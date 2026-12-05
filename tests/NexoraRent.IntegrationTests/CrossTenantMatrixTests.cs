@@ -282,6 +282,7 @@ internal static class CrossTenantMatrix
         ["POST /api/v1/admin/billing/cancel"] = "Changes only the caller's own company's subscription; names no row (ADR 21). BillingApiTests.",
         ["POST /api/v1/admin/billing/resume"] = "Changes only the caller's own company's subscription; names no row (ADR 21). BillingApiTests.",
         ["GET /api/v1/platform/companies/{id}/billing"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9, 21). Who may call it: BillingApiTests.",
+        ["GET /api/v1/platform/companies/{id}/billing/invoices/{invoiceId}/pdf"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9, 22); another company's invoice is 404. BillingApiTests.",
         ["PUT /api/v1/platform/companies/{id}/billing/complimentary"] = "Platform route: runs in no tenant and names the company in its path, by design (ADR 9, 21). Who may call it: BillingApiTests.",
     };
 
@@ -457,6 +458,7 @@ internal static class CrossTenantMatrix
         Hide("PUT /api/v1/admin/reservations/{id}/status", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/status", (o, f) => Json("""{"status":"active"}""")),
         Hide("PUT /api/v1/admin/reservations/{id}/extend", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/extend", (o, f) => Json("""{"extra_days":1}""")),
         Hide("GET /api/v1/admin/reservations/{id}/invoice", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/invoice"),
+        Hide("GET /api/v1/admin/billing/invoices/{invoiceId}/pdf", Actor.Staff, (o, f) => $"{V1}/admin/billing/invoices/{f.BillingInvoice}/pdf"),
 
         // Admin: rental drivers (ADR 12).
         Hide("GET /api/v1/admin/reservations/{reservationId}/drivers", Actor.Staff, (o, f) => $"{V1}/admin/reservations/{f.Reservation}/drivers"),
