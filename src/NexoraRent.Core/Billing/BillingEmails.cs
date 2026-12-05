@@ -12,12 +12,13 @@ public static class BillingEmailKinds
 {
     public const string ChargeFailed = "billing.charge_failed";
     public const string TrialEnded = "billing.trial_ended";
+    public const string CardMissing = "billing.card_missing";
 }
 
 /// <summary>
 /// The emails the renewal cycle sends a company's owners (ADR 22), in English and Albanian: a
-/// renewal charge that failed, and a trial that ended without a card. Both say when online
-/// bookings pause and link to the billing page.
+/// renewal charge that failed, a trial that ended without a card, and a renewal due with no card
+/// to charge. Each says when online bookings pause and links to the billing page.
 /// </summary>
 public static class BillingEmails
 {
@@ -76,6 +77,34 @@ public static class BillingEmails
             {Demo(demo)}
             """;
         return ($"Your MultiRent trial has ended for {OneLine(companyName)} / Prova ka përfunduar", body);
+    }
+
+    public static (string Subject, string Body) CardMissing(string companyName, int nextCents, string currency, DateTime pausesOn, BillingMail mail, bool demo)
+    {
+        ArgumentNullException.ThrowIfNull(companyName);
+        ArgumentNullException.ThrowIfNull(mail);
+        var amount = BillingMoney.Format(nextCents, currency);
+        var date = BillingInvoicePdf.Date(pausesOn);
+        var albanianDate = AlbanianDate(pausesOn);
+        var body = $"""
+            The MultiRent renewal of {companyName} is due ({amount}), but there is no card we can charge.
+
+            Add a card before {date} to keep taking online bookings. After that date, online bookings
+            on your website pause until the bill is paid. Your staff can keep working in the admin.
+
+            Add a card: {mail.BillingUrl}
+
+            ---
+
+            Rinovimi i MultiRent për {companyName} është për t'u paguar ({amount}), por nuk ka kartelë që mund të ngarkojmë.
+
+            Shtoni një kartelë para datës {albanianDate} që të vazhdoni të merrni rezervime online. Pas kësaj date,
+            rezervimet online ndalen derisa të paguhet fatura. Stafi mund të vazhdojë punën në admin.
+
+            Shto kartelë: {mail.BillingUrl}
+            {Demo(demo)}
+            """;
+        return ($"MultiRent renewal due, no card for {OneLine(companyName)} / Rinovimi pa kartelë", body);
     }
 
     // 19.12.2026: the date as Albanian readers write it, with no English month name.

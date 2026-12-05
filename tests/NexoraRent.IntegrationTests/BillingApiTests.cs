@@ -123,6 +123,27 @@ public class BillingApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_renewal_due_with_no_card_falls_past_due_and_tells_the_owners_once()
+    {
+        await using var world = await TenantWorld.CreateAsync(api);
+        await using var db = await api.OpenDatabaseAsync();
+        var periodEnd = DateTime.UtcNow.AddDays(-1);
+        periodEnd = periodEnd.AddTicks(-(periodEnd.Ticks % TimeSpan.TicksPerSecond));
+        await ClearInvoicesAsync(db, world.Ids.Tenant);
+        await db.ExecuteAsync("""
+            INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, current_period_start, current_period_end)
+            SELECT @Tenant, id, 'active', @start, @periodEnd FROM billing_plans WHERE code = 'standard'
+            """, new { world.Ids.Tenant, start = periodEnd.AddMonths(-1), periodEnd });
+
+        Assert.Equal(CycleStep.MarkPastDue, await CycleAsync(world.Ids.Tenant, DateTime.UtcNow));
+        Assert.Equal(CycleStep.None, await CycleAsync(world.Ids.Tenant, DateTime.UtcNow.AddMinutes(1)));
+        var ownerEmail = await db.ExecuteScalarAsync<string>("SELECT email FROM users WHERE id = @Owner", new { world.Ids.Owner });
+        Assert.Equal([ownerEmail!], await db.QueryAsync<string>(
+            "SELECT to_email FROM email_outbox WHERE tenant_id = @Tenant AND kind = @kind", new { world.Ids.Tenant, kind = BillingEmailKinds.CardMissing }));
+        Assert.Equal(0, await InvoicesAsync(db, world.Ids.Tenant));
+    }
+
+    [Fact]
     public async Task Cancelling_ends_the_subscription_at_the_periods_end_and_resuming_takes_it_back()
     {
         await using var world = await TenantWorld.CreateAsync(api);

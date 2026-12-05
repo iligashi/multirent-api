@@ -211,14 +211,20 @@ public sealed class BillingRepository(MySqlConnectionFactory connections) : IBil
                     UPDATE tenant_subscriptions SET status = 'past_due', past_due_since = COALESCE(past_due_since, @since)
                     WHERE tenant_id = @tenantId
                     """, new { tenantId, since = BillingRules.EndedAt(subscription, now) }, transaction, cancellationToken: cancellationToken));
-                if (mail is not null && subscription.Status == SubscriptionStatuses.Trialing)
+                // A trial that ended, or a renewal due, with no card this provider can charge: the owners
+                // hear of it now, not when bookings pause.
+                if (mail is not null && subscription.Status is SubscriptionStatuses.Trialing or SubscriptionStatuses.Active)
                 {
                     var plan = await PlanAsync(connection, transaction, subscription.PlanId, cancellationToken)
                         ?? throw new InvalidOperationException($"Subscription of {tenantId} names a missing plan");
                     var amount = plan.AmountCents(await ActiveBranchesAsync(connection, transaction, tenantId, cancellationToken));
+                    var trial = subscription.Status == SubscriptionStatuses.Trialing;
                     await EmailOwnersAsync(
-                        connection, transaction, tenantId, BillingEmailKinds.TrialEnded, $"{tenantId}:{BillingRules.EndedAt(subscription, now):yyyyMMddHHmmss}", now,
-                        company => BillingEmails.TrialEnded(company, amount, plan.Currency, pausesOn, mail, !provider.IsLive),
+                        connection, transaction, tenantId, trial ? BillingEmailKinds.TrialEnded : BillingEmailKinds.CardMissing,
+                        $"{tenantId}:{BillingRules.EndedAt(subscription, now):yyyyMMddHHmmss}", now,
+                        company => trial
+                            ? BillingEmails.TrialEnded(company, amount, plan.Currency, pausesOn, mail, !provider.IsLive)
+                            : BillingEmails.CardMissing(company, amount, plan.Currency, pausesOn, mail, !provider.IsLive),
                         cancellationToken);
                 }
 

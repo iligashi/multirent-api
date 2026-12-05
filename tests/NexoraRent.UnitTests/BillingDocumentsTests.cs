@@ -93,6 +93,19 @@ public class BillingDocumentsTests
     }
 
     [Fact]
+    public void The_no_card_email_says_the_renewal_is_due_and_when_bookings_pause()
+    {
+        var (subject, body) = BillingEmails.CardMissing("Nexora", 6800, "EUR", new DateTime(2026, 12, 19, 0, 0, 0, DateTimeKind.Utc), Mail, demo: true);
+
+        Assert.StartsWith("MultiRent renewal due, no card for Nexora", subject, StringComparison.Ordinal);
+        Assert.Contains("is due (€68.00), but there is no card we can charge", body, StringComparison.Ordinal);
+        Assert.Contains("before 19 Dec 2026", body, StringComparison.Ordinal);
+        Assert.Contains("para datës 19.12.2026", body, StringComparison.Ordinal);
+        Assert.Contains("Add a card: https://admin.example.test/admin/billing", body, StringComparison.Ordinal);
+        Assert.Contains("Demo billing", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_failed_send_is_tried_again_four_times_then_given_up()
     {
         Assert.Equal(5, EmailRetry.MaxAttempts);
