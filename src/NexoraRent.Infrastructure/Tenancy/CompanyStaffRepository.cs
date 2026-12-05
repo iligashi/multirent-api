@@ -28,6 +28,13 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
 
     public async Task<CompanyStaffList> ListAsync(string tenantId, CancellationToken cancellationToken)
     {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        return await ReadListAsync(connection, null, tenantId, cancellationToken);
+    }
+
+    private static async Task<CompanyStaffList> ReadListAsync(
+        MySqlConnection connection, MySqlTransaction? transaction, string tenantId, CancellationToken cancellationToken)
+    {
         var sql = $"""
             {MemberColumns}
             WHERE m.tenant_id = @tenantId AND m.status IN ('active', 'suspended')
@@ -39,8 +46,7 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
             SELECT invitation_id, branch_id FROM invitation_branch_scopes WHERE tenant_id = @tenantId ORDER BY invitation_id, branch_id;
             """;
 
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, cancellationToken: cancellationToken));
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { tenantId }, transaction, cancellationToken: cancellationToken));
         var rows = await results.ReadAsync<MemberRow>();
         var invitationRows = await results.ReadAsync<InvitationRow>();
         var members = Members(rows, Scopes(await results.ReadAsync<ScopeRow>()));
@@ -52,18 +58,18 @@ public sealed class CompanyStaffRepository(MySqlConnectionFactory connections) :
     public async Task<(CompanyStaffList List, BranchTeam Team)?> ListTeamAsync(string tenantId, StaffActor actor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(actor);
-        BranchTeam? team;
-        await using (var connection = await connections.OpenAsync(cancellationToken))
-        {
-            team = await TeamAsync(connection, null, tenantId, actor.MembershipId, cancellationToken);
-        }
+        await using var connection = await connections.OpenAsync(cancellationToken);
 
-        if (team is null)
+        // One snapshot for both reads: the team and the staff it filters are as of the same moment,
+        // so a role or branch change in between cannot show someone who just left the team.
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        if (await TeamAsync(connection, transaction, tenantId, actor.MembershipId, cancellationToken) is not { } team)
         {
             return null;
         }
 
-        var list = await ListAsync(tenantId, cancellationToken);
+        var list = await ReadListAsync(connection, transaction, tenantId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return (new CompanyStaffList([.. list.Members.Where(team.Includes)], [.. list.Invitations.Where(team.Includes)]), team);
     }
 
