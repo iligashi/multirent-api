@@ -108,7 +108,20 @@ public enum CompanyChangeStatus { Changed, NotFound, WrongStatus, SlugMismatch, 
 
 public sealed record CompanyChange(CompanyChangeStatus Status, string? CurrentStatus = null);
 
-public enum InvitationAcceptStatus { Accepted, Invalid, WrongPassword, DetailsRequired, PlatformStaff }
+public enum InvitationAcceptStatus
+{
+    Accepted,
+    Invalid,
+    WrongPassword,
+    DetailsRequired,
+    PlatformStaff,
+
+    /// <summary>
+    /// The invitation is limited to some branches and the account is already an active member: the
+    /// limit would either be lost or narrow their existing access, so neither happens (ADR 23).
+    /// </summary>
+    AlreadyMember,
+}
 
 public sealed record InvitationAccept(InvitationAcceptStatus Status, string? TenantId = null, string? TenantSlug = null, string? TenantName = null);
 

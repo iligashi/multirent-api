@@ -42,6 +42,13 @@ public static class Permissions
     public const string StaffOwnersManage = "staff.owners.manage";
 
     /// <summary>
+    /// Run the team of one's own branches (ADR 23): invite staff limited to those branches, change
+    /// their roles, branches and access, but only with roles that grant nothing the manager lacks and
+    /// never across the whole company. Branch managers hold it.
+    /// </summary>
+    public const string StaffBranchManage = "staff.branch.manage";
+
+    /// <summary>
     /// See the drivers of a rental and their licence and identity documents (ADR 12). Owners and
     /// administrators only; never in a read-only support session; every view is audited.
     /// </summary>
@@ -70,7 +77,7 @@ public static class Permissions
         FleetRead, FleetManage, MediaUpload, ReservationsRead, ReservationsManage, DeliveriesRead,
         DeliveriesManage, PricingRead, PricingManage, ExpensesRead, ExpensesManage, MaintenanceRead,
         MaintenanceManage, LoyaltyRead, LoyaltyManage, NotificationsRead, NotificationsManage,
-        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, StaffOwnersManage, SupportSessionsView,
+        ReviewsRead, ReviewsModerate, BlogRead, BlogManage, StaffManage, StaffOwnersManage, StaffBranchManage, SupportSessionsView,
         CustomerDocumentsRead, CustomerDocumentsManage, BillingManage,
     };
 }
@@ -98,7 +105,8 @@ public static class RolePermissions
 
         [TenantRoles.BranchManager] = Set(
             [.. Reads, Permissions.ReservationsManage, Permissions.DeliveriesManage, Permissions.MessagesUpdate,
-             Permissions.FleetManage, Permissions.MediaUpload, Permissions.MaintenanceManage, Permissions.ExpensesManage]),
+             Permissions.FleetManage, Permissions.MediaUpload, Permissions.MaintenanceManage, Permissions.ExpensesManage,
+             Permissions.StaffBranchManage]),
         [TenantRoles.OperationsManager] = Set(
             [.. Reads, Permissions.ReservationsManage, Permissions.DeliveriesManage, Permissions.MessagesUpdate,
              Permissions.MaintenanceManage]),

@@ -153,5 +153,60 @@ public class CompanyStaffTests
         Assert.False(BranchScopes.Covers(["b1"], null, null));
     }
 
+    [Fact]
+    public void A_branch_manager_gives_only_roles_within_their_own_and_never_staff_or_billing()
+    {
+        var team = BranchTeam.For(Me, RolePermissions.For([TenantRoles.BranchManager]), TwoBranches);
+
+        string[] expected =
+        [
+            TenantRoles.Accountant, TenantRoles.Auditor, TenantRoles.CustomerSupportAgent, TenantRoles.DeliveryDriver,
+            TenantRoles.FleetManager, TenantRoles.FleetTechnician, TenantRoles.OperationsManager, TenantRoles.ReservationAgent,
+        ];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), team.GrantableRoles.Order(StringComparer.Ordinal));
+        Assert.False(team.MayGive([TenantRoles.BranchManager]));
+        Assert.False(team.MayGive([TenantRoles.Administrator]));
+        Assert.False(team.MayGive([TenantRoles.Owner]));
+        Assert.False(team.MayGive([TenantRoles.ReservationAgent, TenantRoles.FinanceManager]));
+
+        // An owner's team is still never owners, administrators or other branch managers.
+        var owner = BranchTeam.For(Me, RolePermissions.For([TenantRoles.Owner]), TwoBranches);
+        Assert.DoesNotContain(TenantRoles.Owner, owner.GrantableRoles);
+        Assert.DoesNotContain(TenantRoles.Administrator, owner.GrantableRoles);
+        Assert.DoesNotContain(TenantRoles.BranchManager, owner.GrantableRoles);
+    }
+
+    [Fact]
+    public void A_branch_team_is_members_limited_to_some_of_the_managers_branches()
+    {
+        var team = BranchTeam.For(Me, RolePermissions.For([TenantRoles.BranchManager]), TwoBranches);
+
+        Assert.True(team.Covers(["B1"]));
+        Assert.True(team.Covers(TwoBranches));
+        Assert.False(team.Covers([]));
+        Assert.False(team.Covers(["b1", "b3"]));
+
+        Assert.True(team.Includes(Member(Them, ["b1"], TenantRoles.ReservationAgent)));
+        Assert.False(team.Includes(Member(Me, ["b1"], TenantRoles.ReservationAgent)));
+        Assert.False(team.Includes(Member(Them, [], TenantRoles.ReservationAgent)));
+        Assert.False(team.Includes(Member(Them, ["b1", "b3"], TenantRoles.ReservationAgent)));
+        Assert.False(team.Includes(Member(Them, ["b1"], TenantRoles.BranchManager)));
+
+        Assert.True(team.Includes(new StaffInvitation("i", "a@b.c", TenantRoles.Auditor, DateTime.UtcNow, ["b2"])));
+        Assert.False(team.Includes(new StaffInvitation("i", "a@b.c", TenantRoles.Auditor, DateTime.UtcNow, [])));
+        Assert.False(team.Includes(new StaffInvitation("i", "a@b.c", TenantRoles.Administrator, DateTime.UtcNow, ["b2"])));
+    }
+
+    [Fact]
+    public void Invitation_branches_are_optional()
+    {
+        Assert.Empty(CompanyStaffRequest.ReadInviteBranches(Parse("""{"email":"a@b.c"}""")).BranchIds!);
+        Assert.Equal(TwoBranches, CompanyStaffRequest.ReadInviteBranches(Parse("""{"branch_ids":["b1","b2"]}""")).BranchIds);
+        Assert.Equal(CompanyStaffRequest.BranchesMessage, CompanyStaffRequest.ReadInviteBranches(Parse("""{"branch_ids":"b1"}""")).Error);
+    }
+
+    private static StaffMember Member(string membershipId, string[] branchIds, string role) =>
+        new(membershipId, "u", "a@b.c", null, null, "active", [role], branchIds);
+
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
 }
