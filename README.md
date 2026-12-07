@@ -11,6 +11,24 @@ as the API of a single rental company's site: it replaced the original Express A
 group at a time, without downtime, keeping its URLs, status codes, error messages and snake_case
 JSON, so the Next.js frontend did not change.
 
+**See it running:** a [3-minute highlights video](https://github.com/iligashi/multirent/releases/download/walkthrough-video/MultiRent-highlights-1080p.mp4)
+and the [full 15-minute walkthrough in 4K](https://github.com/iligashi/multirent/releases/download/walkthrough-video/MultiRent-walkthrough-4K.mp4),
+both narrated on demo data. The [MultiRent README](https://github.com/iligashi/multirent#engineering-highlights)
+sums up the engineering.
+
+### Where to start reading
+
+| Topic | Decision record | Code |
+|---|---|---|
+| One database, many companies | [ADR 2](docs/adr/0002-pool-tenancy.md), [ADR 5](docs/adr/0005-tenant-resolution.md), [ADR 7](docs/adr/0007-tenant-aware-keys.md) | [`StorefrontEdge.cs`](src/NexoraRent.Api/Auth/StorefrontEdge.cs), [`Memberships.cs`](src/NexoraRent.Core/Tenancy/Memberships.cs), [`TenantReferences.cs`](src/NexoraRent.Infrastructure/Data/TenantReferences.cs) |
+| Roles and permissions | [ADR 6](docs/adr/0006-rbac-permissions.md), [ADR 18](docs/adr/0018-staff-branch-scopes.md) | [`Permissions.cs`](src/NexoraRent.Core/Tenancy/Permissions.cs), [`TenantRoles.cs`](src/NexoraRent.Core/Tenancy/TenantRoles.cs) |
+| No double bookings | [ADR 13](docs/adr/0013-booking-concurrency.md) | [`CarOccupancy.cs`](src/NexoraRent.Infrastructure/Reservations/CarOccupancy.cs) |
+| Support access and audit | [ADR 9](docs/adr/0009-platform-administration-and-support-access.md) | [`PlatformEndpoints.cs`](src/NexoraRent.Api/Endpoints/PlatformEndpoints.cs), [`AdminAuditMiddleware.cs`](src/NexoraRent.Api/Http/AdminAuditMiddleware.cs) |
+| Staff two-factor sign-in | [ADR 10](docs/adr/0010-staff-mfa.md), [ADR 19](docs/adr/0019-recent-sign-in-for-sensitive-actions.md) | [`StaffMfaEndpoints.cs`](src/NexoraRent.Api/Endpoints/StaffMfaEndpoints.cs) |
+| Driver documents | [ADR 12](docs/adr/0012-rental-drivers-and-documents.md), [ADR 15](docs/adr/0015-private-document-storage.md) | [`AdminDriverEndpoints.cs`](src/NexoraRent.Api/Endpoints/AdminDriverEndpoints.cs), [`AdminDocumentScanEndpoints.cs`](src/NexoraRent.Api/Endpoints/AdminDocumentScanEndpoints.cs) |
+| Subscription billing | [ADR 21](docs/adr/0021-subscription-billing.md), [ADR 22](docs/adr/0022-billing-documents-and-email.md) | [`BillingEndpoints.cs`](src/NexoraRent.Api/Endpoints/BillingEndpoints.cs) |
+| Why Dapper, not EF Core | [ADR 1](docs/adr/0001-dapper-over-ef-core.md) | |
+
 > **Status:** the migration is complete: every route is served here and the Express API has been
 > removed. The schema migrations live in this repo. See the [migration plan](docs/migration-plan.md)
 > for how it went and the [known differences](docs/migration-plan.md#known-differences-from-express)
