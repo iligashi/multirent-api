@@ -9,12 +9,14 @@ namespace NexoraRent.Api.Endpoints;
 
 /// <summary>
 /// MultiRent's subscription billing (ADR 21). A company's owner sees the plan, invoices and card,
-/// saves a card, cancels and resumes; every staff member sees the company's standing for the
+/// saves a card, cancels and resumes; administrators see the plan, next charge and invoices, never
+/// the card (<c>billing.view</c>, ADR 24); every staff member sees the company's standing for the
 /// banner. The platform sees any company's billing and can make one complimentary.
 /// </summary>
 internal static class BillingEndpoints
 {
     private const string OwnersOnly = "Only an owner can manage billing";
+    private const string ViewersOnly = "Only owners and administrators can see billing";
     private const string RecentSignInRequired = "Confirm your password to change billing";
     private const string BillingOff = "Card payments are not set up";
     private const string NotBillable = "This company is not billed";
@@ -29,11 +31,11 @@ internal static class BillingEndpoints
         var billing = api.MapGroup("/admin/billing").WithTags("Admin: billing").RequireStaff();
         // Says nothing about cards or amounts, so staff limited to some branches see the banner too (ADR 18).
         billing.MapGet("/standing", StandingAsync).BranchAware().WithName("AdminBillingStanding");
-        billing.MapGet("/", GetAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminGetBilling");
+        billing.MapGet("/", GetAsync).RequirePermission(Permissions.BillingView, ViewersOnly).WithName("AdminGetBilling");
         billing.MapPut("/card", SaveCardAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminSaveBillingCard");
         billing.MapPost("/cancel", CancelAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminCancelBilling");
         billing.MapPost("/resume", ResumeAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminResumeBilling");
-        billing.MapGet("/invoices/{invoiceId}/pdf", InvoicePdfAsync).RequirePermission(Permissions.BillingManage, OwnersOnly).WithName("AdminBillingInvoicePdf");
+        billing.MapGet("/invoices/{invoiceId}/pdf", InvoicePdfAsync).RequirePermission(Permissions.BillingView, ViewersOnly).WithName("AdminBillingInvoicePdf");
 
         var platform = api.MapGroup("/platform/companies").WithTags("Platform").RequirePlatform();
         platform.MapGet("/{id}/billing", PlatformGetAsync)
@@ -80,8 +82,9 @@ internal static class BillingEndpoints
     }
 
     private static async Task<IResult> GetAsync(
-        RequestTenant tenant, IBillingRepository repository, BillingSettings settings, TimeProvider time, CancellationToken cancellationToken) =>
-        await OverviewAsync(tenant.Id, repository, settings, time, cancellationToken) is { } overview
+        HttpContext context, RequestTenant tenant, IBillingRepository repository, BillingSettings settings, TimeProvider time,
+        CancellationToken cancellationToken) =>
+        await OverviewAsync(tenant.Id, repository, settings, time, manages: context.Staff().Has(Permissions.BillingManage), cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, NoPriceList);
 
@@ -147,7 +150,8 @@ internal static class BillingEndpoints
 
     private static async Task<IResult> PlatformGetAsync(
         string id, IBillingRepository repository, BillingSettings settings, TimeProvider time, CancellationToken cancellationToken) =>
-        await OverviewAsync(id, repository, settings, time, cancellationToken) is { } overview
+        // The platform only switches complimentary status; the card and its changes stay the owner's (ADR 24).
+        await OverviewAsync(id, repository, settings, time, manages: false, cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CompanyNotFound);
 
@@ -182,7 +186,8 @@ internal static class BillingEndpoints
         BillingChangeStatus status, string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time,
         CancellationToken cancellationToken) => status switch
     {
-        BillingChangeStatus.Changed => await OverviewAsync(tenantId, repository, settings, time, cancellationToken) is { } overview
+        // Only billing.manage reaches a change, so its answer is a manager's view.
+        BillingChangeStatus.Changed => await OverviewAsync(tenantId, repository, settings, time, manages: true, cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, NoPriceList),
         BillingChangeStatus.NotBillable => ErrorHandling.Error(StatusCodes.Status409Conflict, NotBillable, "not_billable"),
@@ -196,9 +201,14 @@ internal static class BillingEndpoints
     private static IResult RecentSignIn() =>
         ErrorHandling.Error(StatusCodes.Status403Forbidden, RecentSignInRequired, "recent_sign_in_required");
 
-    /// <summary>What the owner's billing page shows. The card's token never leaves the API; only its label does.</summary>
+    /// <summary>
+    /// What the billing page shows. The card's token never leaves the API; only its label does, and
+    /// only to whoever manages billing (<paramref name="manages"/>): someone who may only see it gets
+    /// no card and no test cards to save, and so does the platform (ADR 24).
+    /// </summary>
     private static async Task<object?> OverviewAsync(
-        string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time, CancellationToken cancellationToken)
+        string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time, bool manages,
+        CancellationToken cancellationToken)
     {
         if (await repository.GetAsync(tenantId, cancellationToken) is not { } overview)
         {
@@ -220,7 +230,8 @@ internal static class BillingEndpoints
             billing_on = settings.On,
             provider = settings.Provider?.Name,
             live = settings.Provider?.IsLive ?? false,
-            test_cards = settings.Provider is DemoBillingProvider ? DemoCards.Choices : Array.Empty<string>(),
+            can_manage = manages,
+            test_cards = manages && settings.Provider is DemoBillingProvider ? DemoCards.Choices : Array.Empty<string>(),
             plan = new
             {
                 overview.Plan.Name,
@@ -236,7 +247,7 @@ internal static class BillingEndpoints
                 current_period_end = subscription.CurrentPeriodEnd,
                 past_due_since = subscription.PastDueSince,
                 cancel_at_period_end = subscription.CancelAtPeriodEnd,
-                card_label = subscription.CardLabel,
+                card_label = manages ? subscription.CardLabel : null,
             },
             standing = new { value = standing.Value, grace_days_left = standing.GraceDaysLeft, may_suspend = standing.MaySuspend },
             active_branches = overview.ActiveBranches,

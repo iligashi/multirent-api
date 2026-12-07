@@ -180,7 +180,7 @@ public class BillingApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Only_owners_manage_billing_and_a_trial_without_a_card_falls_past_due()
+    public async Task Administrators_see_billing_without_the_card_only_owners_manage_it_and_a_trial_without_a_card_falls_past_due()
     {
         await using var world = await TenantWorld.CreateAsync(api);
         await using var db = await api.OpenDatabaseAsync();
@@ -195,14 +195,45 @@ public class BillingApiTests(ApiFixture api)
             INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES (@membershipId, @Tenant, @userId, 'active');
             INSERT INTO membership_role_assignments (tenant_id, membership_id, role_key) VALUES (@Tenant, @membershipId, @role);
             """, new { userId, membershipId = Guid.NewGuid().ToString(), email = $"admin-{userId[..8]}@example.test", role = TenantRoles.Administrator, world.Ids.Tenant });
+        var managerId = Guid.NewGuid().ToString();
+        await db.ExecuteAsync(
+            "INSERT INTO users (id, email, password_hash, first_name, last_name) VALUES (@managerId, @email, 'x', 'Test', 'Manager');"
+            + " INSERT INTO tenant_memberships (id, tenant_id, user_id, status) VALUES (@membershipId, @Tenant, @managerId, 'active');"
+            + " INSERT INTO membership_role_assignments (tenant_id, membership_id, role_key) VALUES (@Tenant, @membershipId, @role);",
+            new { managerId, membershipId = Guid.NewGuid().ToString(), email = $"manager-{managerId[..8]}@example.test", role = TenantRoles.BranchManager, world.Ids.Tenant });
         try
         {
+            // An owner saves a card; an administrator then sees the bill but not the card (ADR 24).
+            var owner = TestData.RecentToken(world.Ids.Owner);
+            await db.ExecuteAsync("UPDATE tenant_subscriptions SET card_token = 'tok', card_label = 'Visa 4242' WHERE tenant_id = @Tenant", new { world.Ids.Tenant });
+            var mine = await SendAsync(HttpMethod.Get, Billing, owner);
+            Assert.True(mine.Body.GetProperty("can_manage").GetBoolean());
+            Assert.Equal("Visa 4242", mine.Body.GetProperty("subscription").GetProperty("card_label").GetString());
+
             var admin = TestData.RecentToken(userId);
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, Billing, admin)).Status);
+            var seen = await SendAsync(HttpMethod.Get, Billing, admin);
+            Assert.Equal(HttpStatusCode.OK, seen.Status);
+            Assert.False(seen.Body.GetProperty("can_manage").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, seen.Body.GetProperty("subscription").GetProperty("card_label").ValueKind);
+            Assert.Empty(seen.Body.GetProperty("test_cards").EnumerateArray());
+            Assert.True(seen.Body.GetProperty("next_charge_cents").GetInt32() > 0);
+            Assert.DoesNotContain("4242", seen.Body.GetRawText(), StringComparison.Ordinal);
             using (var pdf = await GetAsync($"{Billing}/invoices/{Guid.NewGuid()}/pdf", admin))
+            {
+                Assert.Equal(HttpStatusCode.NotFound, pdf.StatusCode);
+            }
+
+            // A branch manager sees neither; the bill is the whole company's.
+            var manager = TestData.RecentToken(managerId);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Get, Billing, manager)).Status);
+            using (var pdf = await GetAsync($"{Billing}/invoices/{Guid.NewGuid()}/pdf", manager))
             {
                 Assert.Equal(HttpStatusCode.Forbidden, pdf.StatusCode);
             }
+            await db.ExecuteAsync("UPDATE tenant_subscriptions SET card_token = NULL, card_label = NULL WHERE tenant_id = @Tenant", new { world.Ids.Tenant });
+
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, $"{Billing}/cancel", admin)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Post, $"{Billing}/resume", admin)).Status);
 
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Put, $"{Billing}/card", admin, new { test_card = DemoCards.Approve })).Status);
             Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, $"{Billing}/standing", admin)).Status);
@@ -225,7 +256,7 @@ public class BillingApiTests(ApiFixture api)
         }
         finally
         {
-            await db.ExecuteAsync("DELETE FROM users WHERE id = @userId", new { userId });
+            await db.ExecuteAsync("DELETE FROM users WHERE id IN (@userId, @managerId)", new { userId, managerId });
         }
     }
 
@@ -246,6 +277,8 @@ public class BillingApiTests(ApiFixture api)
             var seen = await SendAsync(HttpMethod.Get, path, support);
             Assert.Equal(HttpStatusCode.OK, seen.Status);
             Assert.Equal("complimentary", seen.Body.GetProperty("subscription").GetProperty("status").GetString());
+            Assert.False(seen.Body.GetProperty("can_manage").GetBoolean());
+            Assert.Equal(0, seen.Body.GetProperty("test_cards").GetArrayLength());
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, $"/api/v1/platform/companies/{Guid.NewGuid()}/billing", support)).Status);
 
             // Any reader of companies opens an invoice PDF; an invoice of another company is not found.
@@ -270,6 +303,7 @@ public class BillingApiTests(ApiFixture api)
             var ended = await SendAsync(HttpMethod.Put, $"{path}/complimentary", billing, body);
             Assert.Equal(HttpStatusCode.OK, ended.Status);
             Assert.Equal("trialing", ended.Body.GetProperty("subscription").GetProperty("status").GetString());
+            Assert.False(ended.Body.GetProperty("can_manage").GetBoolean());
             var trialEnd = ended.Body.GetProperty("subscription").GetProperty("trial_ends_at").GetDateTimeOffset().UtcDateTime;
             Assert.InRange(trialEnd, DateTime.UtcNow.AddDays(14).AddMinutes(-5), DateTime.UtcNow.AddDays(14).AddMinutes(5));
             Assert.Equal("Trial agreed with the owner", await db.ExecuteScalarAsync<string>(
