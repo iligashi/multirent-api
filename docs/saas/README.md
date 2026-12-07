@@ -182,6 +182,9 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 3. **Billing for administrators:** done ([ADR 24](../adr/0024-billing-view.md)). `billing.view`
    (owners and administrators) shows the next charge and past invoices with their PDFs, never the
    card; saving a card, cancelling and resuming stay with owners. Admin screen: Billing (read-only).
+4. **Store profiles:** done ([ADR 25](../adr/0025-storefront-profile.md)). `GET /storefront` gives
+   each store its own name, tagline, about text, contact details, hours and social links from the
+   company's public settings. `StorefrontProfileTests` and `StorefrontProfileApiTests` cover it.
 
 ## Decisions
 
@@ -211,6 +214,7 @@ The platform tables exist (`platform_staff_assignments`, `platform_audit_events`
 | [22](../adr/0022-billing-documents-and-email.md) | Invoice PDFs; an email outbox (same transaction, background sender, retries) and failed-charge emails to owners | Phase 4 | accepted |
 | [23](../adr/0023-branch-teams.md) | Branch managers invite and manage members limited to their branches, with roles that give nothing they lack | ADR-0017 | accepted |
 | [24](../adr/0024-billing-view.md) | `billing.view`: administrators see the next charge and invoices, never the card; only owners manage billing | ADR 21 | accepted |
+| [25](../adr/0025-storefront-profile.md) | Each store shows its own company profile from public settings only, every value checked | ADR 3, 5 | accepted |
 
 Written in the phase that needs them: reservation/payment/ledger separation (0007, Phase 4), plans and entitlements (0008, Phase 4: [ADR 21](../adr/0021-subscription-billing.md)),
 file storage and signed access (0009, Phase 1–2: private documents in [ADR 15](../adr/0015-private-document-storage.md)), jobs and outbox (0010, Phase 2), audit and

@@ -131,6 +131,7 @@ v1.MapAdminReservationEndpoints();
 v1.MapAdminOverviewEndpoints();
 v1.MapAdminSupportSessionEndpoints();
 v1.MapContactEndpoints();
+v1.MapStorefrontEndpoints();
 v1.MapUploadEndpoints();
 v1.MapPlatformEndpoints();
 v1.MapBillingEndpoints();

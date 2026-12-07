@@ -91,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminOverviewRepository, AdminOverviewRepository>();
         services.AddScoped<IContactMessageRepository, ContactMessageRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
+        services.AddScoped<IStorefrontProfileRepository, StorefrontProfileRepository>();
         services.AddScoped<IMembershipRepository, MembershipRepository>();
         services.AddScoped<ICompanyStaffRepository, CompanyStaffRepository>();
         services.AddScoped<IBillingRepository, BillingRepository>();

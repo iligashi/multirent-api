@@ -298,6 +298,7 @@ internal static class CrossTenantMatrix
         Read("GET /api/v1/branches", Actor.Storefront),
         Read("GET /api/v1/locations", Actor.Storefront),
         Read("GET /api/v1/extras", Actor.Storefront),
+        Read("GET /api/v1/storefront", Actor.Storefront),
         Read("GET /api/v1/blog", Actor.Storefront),
         Hide("GET /api/v1/blog/{slug}", Actor.Storefront, (o, f) => $"{V1}/blog/{f.BlogSlug}"),
         Refuse("POST /api/v1/reservations", Actor.Storefront, (o, f) => StoreBooking(f.Car, o.Location, o.Location)),
