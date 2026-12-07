@@ -41,7 +41,7 @@ jobs:
             echo "::notice::Claude review skipped: add ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN as a repository secret."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.credential.outputs.present == 'true'
         with:
           fetch-depth: 1

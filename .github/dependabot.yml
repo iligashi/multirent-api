@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # Central package versions live in Directory.Packages.props.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Minor and patch updates come as one PR; each major update gets its own.
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The .NET SDK and ASP.NET runtime images in the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
