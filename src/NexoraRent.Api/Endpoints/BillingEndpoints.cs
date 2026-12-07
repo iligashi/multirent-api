@@ -84,7 +84,7 @@ internal static class BillingEndpoints
     private static async Task<IResult> GetAsync(
         HttpContext context, RequestTenant tenant, IBillingRepository repository, BillingSettings settings, TimeProvider time,
         CancellationToken cancellationToken) =>
-        await OverviewAsync(tenant.Id, repository, settings, time, cancellationToken, manages: context.Staff().Has(Permissions.BillingManage)) is { } overview
+        await OverviewAsync(tenant.Id, repository, settings, time, manages: context.Staff().Has(Permissions.BillingManage), cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, NoPriceList);
 
@@ -150,7 +150,8 @@ internal static class BillingEndpoints
 
     private static async Task<IResult> PlatformGetAsync(
         string id, IBillingRepository repository, BillingSettings settings, TimeProvider time, CancellationToken cancellationToken) =>
-        await OverviewAsync(id, repository, settings, time, cancellationToken) is { } overview
+        // The platform only switches complimentary status; the card and its changes stay the owner's (ADR 24).
+        await OverviewAsync(id, repository, settings, time, manages: false, cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status404NotFound, CompanyNotFound);
 
@@ -185,7 +186,8 @@ internal static class BillingEndpoints
         BillingChangeStatus status, string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time,
         CancellationToken cancellationToken) => status switch
     {
-        BillingChangeStatus.Changed => await OverviewAsync(tenantId, repository, settings, time, cancellationToken) is { } overview
+        // Only billing.manage reaches a change, so its answer is a manager's view.
+        BillingChangeStatus.Changed => await OverviewAsync(tenantId, repository, settings, time, manages: true, cancellationToken) is { } overview
             ? Results.Ok(overview)
             : ErrorHandling.Error(StatusCodes.Status503ServiceUnavailable, NoPriceList),
         BillingChangeStatus.NotBillable => ErrorHandling.Error(StatusCodes.Status409Conflict, NotBillable, "not_billable"),
@@ -202,11 +204,11 @@ internal static class BillingEndpoints
     /// <summary>
     /// What the billing page shows. The card's token never leaves the API; only its label does, and
     /// only to whoever manages billing (<paramref name="manages"/>): someone who may only see it gets
-    /// no card and no test cards to save (ADR 24).
+    /// no card and no test cards to save, and so does the platform (ADR 24).
     /// </summary>
     private static async Task<object?> OverviewAsync(
-        string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time, CancellationToken cancellationToken,
-        bool manages = true)
+        string tenantId, IBillingRepository repository, BillingSettings settings, TimeProvider time, bool manages,
+        CancellationToken cancellationToken)
     {
         if (await repository.GetAsync(tenantId, cancellationToken) is not { } overview)
         {

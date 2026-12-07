@@ -20,7 +20,8 @@ A new permission, **`billing.view`**, held by owners and administrators:
 It is deliberately **not** named `billing.read`: every `.read` permission goes to read-only
 support sessions and to the legacy staff role, which reads the whole admin area. The bill is the
 company's money, not part of that. Write support sessions do not get it either; the platform sees
-billing in its own company dialog. Branch managers do not get it: the bill covers the whole
+billing in its own company dialog, never as a manager: it gets `can_manage: false` and no card,
+because it only switches complimentary status. Branch managers do not get it: the bill covers the whole
 company, and staff limited to some branches are refused routes that are not branch-aware anyway
 (ADR 18). A branch manager can never give it (ADR 23).
 

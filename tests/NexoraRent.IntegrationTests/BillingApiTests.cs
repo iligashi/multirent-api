@@ -277,6 +277,8 @@ public class BillingApiTests(ApiFixture api)
             var seen = await SendAsync(HttpMethod.Get, path, support);
             Assert.Equal(HttpStatusCode.OK, seen.Status);
             Assert.Equal("complimentary", seen.Body.GetProperty("subscription").GetProperty("status").GetString());
+            Assert.False(seen.Body.GetProperty("can_manage").GetBoolean());
+            Assert.Equal(0, seen.Body.GetProperty("test_cards").GetArrayLength());
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, $"/api/v1/platform/companies/{Guid.NewGuid()}/billing", support)).Status);
 
             // Any reader of companies opens an invoice PDF; an invoice of another company is not found.
@@ -301,6 +303,7 @@ public class BillingApiTests(ApiFixture api)
             var ended = await SendAsync(HttpMethod.Put, $"{path}/complimentary", billing, body);
             Assert.Equal(HttpStatusCode.OK, ended.Status);
             Assert.Equal("trialing", ended.Body.GetProperty("subscription").GetProperty("status").GetString());
+            Assert.False(ended.Body.GetProperty("can_manage").GetBoolean());
             var trialEnd = ended.Body.GetProperty("subscription").GetProperty("trial_ends_at").GetDateTimeOffset().UtcDateTime;
             Assert.InRange(trialEnd, DateTime.UtcNow.AddDays(14).AddMinutes(-5), DateTime.UtcNow.AddDays(14).AddMinutes(5));
             Assert.Equal("Trial agreed with the owner", await db.ExecuteScalarAsync<string>(
