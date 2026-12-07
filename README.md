@@ -150,3 +150,7 @@ company until `STOREFRONT_REQUIRE_HOST=true`.
 The product is called MultiRent. The .NET projects (`NexoraRent.*`), the `X-Nexora-*` edge
 headers and the `nexorarent.com` platform domain keep their original names, since renaming them
 would touch deployments and clients for no functional gain.
+
+## License
+
+Proprietary, all rights reserved: see [LICENSE](LICENSE). The code is public for reference only.
